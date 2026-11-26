@@ -16,7 +16,6 @@ def _terms(client_id: int, **overrides) -> dict:
     base = {
         "client_id": client_id,
         "amount": "140.00",
-        "rate_type": "TEA",
         "annual_rate": "40.00",
         "start_date": START,
         "term_days": 14,
@@ -134,7 +133,7 @@ def test_simular_credito_devuelve_el_cronograma_frances(
     assert body["total_interest"] == "1.38"
     assert body["total_payment"] == "141.38"
     assert body["final_balance"] == "0.00"
-    assert body["tcea"] == "40.00"
+    assert "tcea" not in body and "rate_type" not in body
 
     schedule = body["schedule"]
     assert len(schedule) == 2
@@ -168,7 +167,7 @@ def test_simular_monto_mayor_al_maximo_es_rechazado(
 def test_simular_plazo_mayor_al_maximo_es_rechazado(
     auth_client: TestClient, client_id: int
 ) -> None:
-    response = auth_client.post("/api/credits/simulate", json=_terms(client_id, term_days=20))
+    response = auth_client.post("/api/credits/simulate", json=_terms(client_id, term_days=151))
     assert response.status_code == 422
     assert response.json()["code"] == "TERM_ABOVE_MAX"
 
@@ -393,7 +392,7 @@ def test_dashboard_resume_el_negocio(auth_client: TestClient, client_id: int) ->
 def test_config_expone_los_limites_del_producto(client: TestClient) -> None:
     body = client.get("/api/config").json()
     assert body["max_credit_amount"] == "200.00"
-    assert body["max_term_days"] == 14
+    assert body["max_term_days"] == 150
     assert body["days_per_year"] == 360
     assert body["currency"] == "PEN"
     assert body["late_monthly_rate_percent"] == "2.00"

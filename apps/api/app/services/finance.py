@@ -15,9 +15,16 @@ from datetime import date, timedelta
 from decimal import Decimal, getcontext
 
 from app.core.config import settings
-from app.core.enums import GraceType, RateType
+from app.core.enums import GraceType
 from app.core.errors import BusinessRuleError
-from app.core.money import ZERO_MONEY, money, percent_to_decimal, rate, rate_percent
+from app.core.money import (
+    ZERO_MONEY,
+    decimal_places,
+    money,
+    percent_to_decimal,
+    rate,
+    rate_percent,
+)
 
 # Headroom for the fractional powers; every rounding step is explicit anyway.
 getcontext().prec = 28
@@ -30,79 +37,43 @@ ONE = Decimal(1)
 # ══════════════════════════════════════════════════════════════════════════
 
 
-def periodic_rate(rate_type: RateType, annual_rate_percent: Decimal, days: int) -> Decimal:
-    """Effective rate for a `days`-long period, derived from the annual rate.
+def periodic_rate(annual_rate_percent: Decimal, days: int) -> Decimal:
+    """Effective rate for a `days`-long period, derived from the TEA.
 
-    TEA (effective): i_d = (1 + TEA)^(d/360) - 1
-    TNA (nominal):   i_d = TNA * d/360        (proportional, no compounding)
+        i_d = (1 + TEA)^(d/360) - 1
 
-    `annual_rate_percent` arrives as a percentage (40.00 == 40 %).
+    `annual_rate_percent` arrives as a percentage (40.00 == 40 %). The product
+    only works with effective annual rates (TEA): there is no nominal rate.
     """
     if days <= 0:
         raise BusinessRuleError(
             "FREQUENCY_INVALID", "La frecuencia de pago debe ser de al menos 1 dia."
         )
     if annual_rate_percent < 0:
-        raise BusinessRuleError("RATE_NEGATIVE", "La tasa anual no puede ser negativa.")
+        raise BusinessRuleError("RATE_NEGATIVE", "La TEA no puede ser negativa.")
 
     annual = percent_to_decimal(annual_rate_percent)
     if annual == 0:
         return rate(0)
-
     factor = Decimal(days) / Decimal(settings.days_per_year)
-    if rate_type is RateType.TEA:
-        # Effective: compounds within the year.
-        return rate((ONE + annual) ** factor - ONE)
-    # Nominal: straight proportional split, no compounding.
-    return rate(annual * factor)
+    return rate((ONE + annual) ** factor - ONE)
 
 
-def effective_annual_rate(rate_type: RateType, annual_rate_percent: Decimal, days: int) -> Decimal:
-    """Effective annual equivalent of the rate the user typed, in %, unrounded.
-
-    TEA: it already is the effective annual rate.
-    TNA: capitalizes m = 360/d times a year, one per installment period:
-         TEA = (1 + TNA/m)^m - 1
-
-    This is the figure the BCRP cap is expressed in, so it is what gets checked.
-    """
-    annual = percent_to_decimal(annual_rate_percent)
-    if rate_type is RateType.TEA or annual == 0:
-        return annual * 100
-    m = Decimal(settings.days_per_year) / Decimal(days)
-    return ((ONE + annual / m) ** m - ONE) * 100
-
-
-def validate_legal_rate(rate_type: RateType, annual_rate_percent: Decimal, days: int) -> None:
-    """RN-08: the agreed rate may not exceed the BCRP maximum in force.
+def validate_legal_rate(annual_rate_percent: Decimal) -> None:
+    """RN-08: the agreed TEA may not exceed the BCRP maximum in force.
 
     The cap is a setting, never a constant baked into the logic: the BCRP
     republishes it every six months (Ley 29571, art. 94).
     """
     cap = settings.max_legal_annual_rate
-    if days <= 0:
-        return  # validate_terms reports the bad frequency with its own message
-    effective = effective_annual_rate(rate_type, annual_rate_percent, days)
-    if effective > cap:
+    if annual_rate_percent > cap:
         raise BusinessRuleError(
             "RATE_ABOVE_LEGAL_MAX",
-            f"La tasa equivale a una TEA de {effective.quantize(Decimal('0.01'))} % y supera "
-            f"la tasa maxima legal vigente del BCRP ({cap:.2f} % anual).",
-            effective_annual_rate=str(effective.quantize(Decimal("0.01"))),
+            f"La TEA de {annual_rate_percent:.2f} % supera la tasa maxima legal vigente "
+            f"del BCRP ({cap:.2f} % anual).",
+            annual_rate=f"{annual_rate_percent:.2f}",
             max_legal_annual_rate=str(cap),
         )
-
-
-def annualize(periodic: Decimal, days: int) -> Decimal:
-    """Annualize a periodic rate into its effective annual equivalent, in %.
-
-    With no fees or insurance attached, this IS the credit's TCEA.
-    """
-    if periodic == 0:
-        return Decimal("0.00")
-    periods_per_year = Decimal(settings.days_per_year) / Decimal(days)
-    annual = (ONE + periodic) ** periods_per_year - ONE
-    return (annual * 100).quantize(Decimal("0.01"))
 
 
 def late_interest(overdue_amount: Decimal, days_late: int) -> Decimal:
@@ -138,14 +109,12 @@ class ScheduleRow:
 class Schedule:
     amount: Decimal  # requested principal
     financed_principal: Decimal  # principal the French block is actually built on
-    rate_type: RateType
-    annual_rate: Decimal  # in %, exactly as the user typed it
+    annual_rate: Decimal  # TEA in %, exactly as the user typed it
     periodic_rate: Decimal  # decimal fraction, 9 dp
     periodic_rate_percent: Decimal  # same value as %, 7 dp
     installment_amount: Decimal  # constant installment of the French block
     total_interest: Decimal
     total_payment: Decimal
-    tcea: Decimal  # annual %
     rows: tuple[ScheduleRow, ...]
 
     @property
@@ -173,7 +142,6 @@ def french_installment(principal: Decimal, periodic: Decimal, periods: int) -> D
 def build_schedule(
     *,
     amount: Decimal,
-    rate_type: RateType,
     annual_rate: Decimal,
     start_date: date,
     term_days: int,
@@ -200,10 +168,10 @@ def build_schedule(
         grace_type=grace_type,
         grace_days=grace_days,
     )
-    validate_legal_rate(rate_type, annual_rate, payment_frequency_days)
+    validate_legal_rate(annual_rate)
 
     effective_grace_days = grace_days if grace_type is not GraceType.none else 0
-    periodic = periodic_rate(rate_type, annual_rate, payment_frequency_days)
+    periodic = periodic_rate(annual_rate, payment_frequency_days)
 
     rows: list[ScheduleRow] = []
     number = 0
@@ -211,7 +179,7 @@ def build_schedule(
     first_due = start_date + timedelta(days=effective_grace_days)
 
     if effective_grace_days > 0:
-        grace_rate = periodic_rate(rate_type, annual_rate, effective_grace_days)
+        grace_rate = periodic_rate(annual_rate, effective_grace_days)
         grace_interest = money(amount * grace_rate)
         if grace_type is GraceType.partial:
             # Interest-only installment: the balance does not budge.
@@ -273,14 +241,12 @@ def build_schedule(
     return Schedule(
         amount=money(amount),
         financed_principal=money(principal),
-        rate_type=rate_type,
         annual_rate=Decimal(annual_rate).quantize(Decimal("0.01")),
         periodic_rate=periodic,
         periodic_rate_percent=rate_percent(periodic),
         installment_amount=constant_installment,
         total_interest=total_interest,
         total_payment=total_payment,
-        tcea=annualize(periodic, payment_frequency_days),
         rows=tuple(rows),
     )
 
@@ -305,6 +271,12 @@ def validate_terms(
 
     if amount <= 0:
         raise BusinessRuleError("AMOUNT_NOT_POSITIVE", "El monto debe ser mayor a 0.")
+    if decimal_places(amount) > 2:
+        raise BusinessRuleError(
+            "AMOUNT_DECIMALS", "El monto admite como maximo 2 decimales (centimos)."
+        )
+    if decimal_places(annual_rate) > 2:
+        raise BusinessRuleError("RATE_DECIMALS", "La TEA admite como maximo 2 decimales.")
     if amount > settings.max_credit_amount:
         raise BusinessRuleError(
             "AMOUNT_ABOVE_MAX",
@@ -330,7 +302,7 @@ def validate_terms(
             "FREQUENCY_INVALID", "La frecuencia de pago debe ser de al menos 1 dia."
         )
     if annual_rate < 0:
-        raise BusinessRuleError("RATE_NEGATIVE", "La tasa anual no puede ser negativa.")
+        raise BusinessRuleError("RATE_NEGATIVE", "La TEA no puede ser negativa.")
     if grace_days < 0:
         raise BusinessRuleError("GRACE_INVALID", "Los dias de gracia no pueden ser negativos.")
     if grace_type is GraceType.none and grace_days > 0:

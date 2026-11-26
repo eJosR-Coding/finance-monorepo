@@ -112,6 +112,7 @@ export function ClientsPage() {
                 <th>{t('clients.columns.phone')}</th>
                 <th>{t('clients.columns.activeCredit')}</th>
                 <th>{t('clients.columns.balance')}</th>
+                <th>{t('clients.columns.late')}</th>
                 <th>{t('clients.columns.status')}</th>
                 <th>{t('clients.columns.lastMovement')}</th>
                 <th />
@@ -130,6 +131,15 @@ export function ClientsPage() {
                   <td>{client.phone ?? '—'}</td>
                   <td>{t('clients.creditCount', { count: client.active_credits })}</td>
                   <td className="num">{formatMoney(client.outstanding_balance)}</td>
+                  <td
+                    className="num"
+                    style={{
+                      color: Number(client.late_interest_due) > 0 ? 'var(--color-accent-700)' : undefined,
+                      fontWeight: Number(client.late_interest_due) > 0 ? 700 : undefined,
+                    }}
+                  >
+                    {Number(client.late_interest_due) > 0 ? formatMoney(client.late_interest_due) : '—'}
+                  </td>
                   <td>
                     <StatusTag status={client.credit_status} />
                   </td>

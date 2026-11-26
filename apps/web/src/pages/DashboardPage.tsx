@@ -85,6 +85,14 @@ export function DashboardPage() {
               meta={t('dashboard.overdueCreditsMeta')}
               tone={data.overdue_credits > 0 ? 'alert' : 'default'}
             />
+            <StatCard
+              label={t('dashboard.lateInterest')}
+              value={formatMoney(data.late_interest_total)}
+              meta={t('dashboard.lateInterestMeta', {
+                amount: formatMoney(data.overdue_balance),
+              })}
+              tone={Number(data.late_interest_total) > 0 ? 'alert' : 'default'}
+            />
           </div>
 
           <div

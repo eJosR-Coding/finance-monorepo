@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.core.enums import RateType
-
 
 @dataclass(frozen=True)
 class ExpectedRow:
@@ -31,7 +29,6 @@ class AcademicCase:
     key: str
     title: str
     amount: Decimal
-    rate_type: RateType
     annual_rate: Decimal
     start_date: date
     term_days: int
@@ -51,7 +48,6 @@ CASE_1 = AcademicCase(
     key="caso-1",
     title="Caso 1 — S/ 200.00, TEA 60 %, 14 dias, 2 cuotas cada 7 dias",
     amount=Decimal("200.00"),
-    rate_type=RateType.TEA,
     annual_rate=Decimal("60.00"),
     start_date=date(2026, 9, 12),
     term_days=14,
@@ -75,7 +71,6 @@ CASE_2 = AcademicCase(
     key="caso-2",
     title="Caso 2 — S/ 120.00, TEA 40 %, 14 dias, 2 cuotas cada 7 dias",
     amount=Decimal("120.00"),
-    rate_type=RateType.TEA,
     annual_rate=Decimal("40.00"),
     start_date=date(2026, 9, 12),
     term_days=14,

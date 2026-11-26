@@ -17,11 +17,6 @@ class ClientCreditStatus(StrEnum):
     blocked = "blocked"
 
 
-class RateType(StrEnum):
-    TNA = "TNA"
-    TEA = "TEA"
-
-
 class GraceType(StrEnum):
     none = "none"
     partial = "partial"

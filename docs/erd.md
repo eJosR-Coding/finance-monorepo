@@ -35,7 +35,6 @@ erDiagram
         decimal_2 amount
         date start_date
         int term_days
-        enum rate_type
         decimal_2 annual_rate
         decimal_9 periodic_rate
         int installments_count
@@ -97,7 +96,6 @@ erDiagram
 | Entidad | Campo | Valores |
 | --- | --- | --- |
 | CLIENT | credit_status | `enabled`, `blocked` |
-| CREDIT | rate_type | `TNA`, `TEA` |
 | CREDIT | grace_type | `none`, `partial`, `total` |
 | CREDIT | status | `active`, `paid`, `overdue` |
 | INSTALLMENT | status | `pending`, `paid`, `overdue` |

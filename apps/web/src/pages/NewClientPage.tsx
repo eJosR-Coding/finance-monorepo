@@ -18,6 +18,7 @@ import { InlineError } from '@/components/States'
 import { useToast } from '@/features/ui/ToastContext'
 import { useInvalidateAll } from '@/hooks/queries'
 import { translateError } from '@/lib/errors'
+import { nameInput } from '@/lib/inputs'
 import { clientsApi } from '@/services/api'
 import type { ClientPayload } from '@/types/api'
 
@@ -58,8 +59,11 @@ export function NewClientPage() {
 
   const validate = (): boolean => {
     const found: Errors = {}
+    const NAME = /^[\p{L}' -]+$/u
     if (form.first_name.trim() === '') found.first_name = t('validation.required')
+    else if (!NAME.test(form.first_name.trim())) found.first_name = t('validation.lettersOnly')
     if (form.last_name.trim() === '') found.last_name = t('validation.required')
+    else if (!NAME.test(form.last_name.trim())) found.last_name = t('validation.lettersOnly')
     const phoneDigits = (form.phone ?? '').replace(/[\s-]/g, '')
     if (phoneDigits !== '' && !/^\d{9}$/.test(phoneDigits)) found.phone = t('validation.phoneDigits')
     if (form.dni.trim().length !== 8) found.dni = t('validation.dniLength')
@@ -96,7 +100,7 @@ export function NewClientPage() {
               className={errors.first_name ? 'input input-invalid' : 'input'}
               placeholder={t('newClient.firstNamePlaceholder')}
               value={form.first_name}
-              onChange={(event) => set('first_name', event.target.value)}
+              onChange={(event) => set('first_name', nameInput(event.target.value))}
             />
           </Field>
           <Field label={t('newClient.lastName')} htmlFor="last_name" error={errors.last_name}>
@@ -105,7 +109,7 @@ export function NewClientPage() {
               className={errors.last_name ? 'input input-invalid' : 'input'}
               placeholder={t('newClient.lastNamePlaceholder')}
               value={form.last_name}
-              onChange={(event) => set('last_name', event.target.value)}
+              onChange={(event) => set('last_name', nameInput(event.target.value))}
             />
           </Field>
         </div>
@@ -124,7 +128,7 @@ export function NewClientPage() {
             maxLength={8}
             inputMode="numeric"
             value={form.dni}
-            onChange={(event) => set('dni', event.target.value.replace(/\D/g, ''))}
+            onChange={(event) => set('dni', event.target.value.replace(/\D/g, '').slice(0, 8))}
             style={{ maxWidth: 220 }}
           />
         </Field>
@@ -147,7 +151,7 @@ export function NewClientPage() {
               inputMode="tel"
               maxLength={15}
               value={form.phone ?? ''}
-              onChange={(event) => set('phone', event.target.value)}
+              onChange={(event) => set('phone', event.target.value.replace(/[^\d\s-]/g, ''))}
             />
           </Field>
           <Field

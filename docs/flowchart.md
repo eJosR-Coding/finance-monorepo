@@ -15,13 +15,13 @@ flowchart TD
     revision -- No --> habilita[Cliente vuelve a estado habilitado]
     habilita --> ingresar
 
-    habilitado -- Si --> ingresar[Ingresar condiciones del credito<br/>monto, fecha, plazo, cuotas, frecuencia, tasa, gracia]
-    ingresar --> validar{"¿Monto ≤ S/ 200.00<br/>y plazo ≤ 14 dias<br/>y cronograma dentro del plazo?"}
+    habilitado -- Si --> ingresar[Ingresar condiciones del credito<br/>monto, fecha, plazo, cuotas, frecuencia, TEA, gracia]
+    ingresar --> validar{"¿Monto ≤ S/ 200.00<br/>y plazo ≤ 150 dias<br/>y TEA ≤ tope legal<br/>y cronograma dentro del plazo?"}
 
     validar -- No --> errorLimites[/"Mensaje con el limite incumplido"/]
     errorLimites --> ingresar
 
-    validar -- Si --> convertir["Convertir tasa anual a tasa del periodo<br/>TEA: i_d = (1 + TEA)^(d/360) - 1<br/>TNA: i_d = TNA × d/360"]
+    validar -- Si --> convertir["Convertir la TEA a tasa del periodo<br/>i_d = (1 + TEA)^(d/360) - 1"]
     convertir --> gracia{¿Periodo de gracia?}
 
     gracia -- Parcial --> graciaParcial[Cuota extra de solo interes<br/>el capital no se toca]

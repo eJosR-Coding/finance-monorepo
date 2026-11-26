@@ -8,10 +8,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import migrations
 from app.bootstrap import bootstrap
 from app.core.config import settings
 from app.core.errors import BusinessRuleError, NotFoundError
-from app.database import SessionLocal, create_all
+from app.database import SessionLocal, create_all, engine
 from app.routers import auth, clients, credits, dashboard, payments
 from app.schemas.common import ErrorResponse
 
@@ -20,6 +21,7 @@ from app.schemas.common import ErrorResponse
 async def lifespan(app: FastAPI):
     # Academic app: create the schema on boot instead of running migrations.
     create_all()
+    migrations.upgrade(engine)
     with SessionLocal() as session:
         bootstrap(session)
     yield

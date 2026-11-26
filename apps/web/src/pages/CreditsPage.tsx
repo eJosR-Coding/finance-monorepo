@@ -76,6 +76,8 @@ export function CreditsPage() {
                 <th>{t('credits.columns.capital')}</th>
                 <th>{t('credits.columns.installments')}</th>
                 <th>{t('credits.columns.balance')}</th>
+                <th>{t('credits.columns.daysLate')}</th>
+                <th>{t('credits.columns.late')}</th>
                 <th>{t('credits.columns.nextDue')}</th>
                 <th>{t('credits.columns.status')}</th>
               </tr>
@@ -91,6 +93,16 @@ export function CreditsPage() {
                   <td className="num">{formatMoney(credit.amount)}</td>
                   <td className="num">{credit.installments_count}</td>
                   <td className="num">{formatMoney(credit.outstanding_balance)}</td>
+                  <td className="num">{credit.days_late > 0 ? credit.days_late : '—'}</td>
+                  <td
+                    className="num"
+                    style={{
+                      color: Number(credit.late_interest_due) > 0 ? 'var(--color-accent-700)' : undefined,
+                      fontWeight: Number(credit.late_interest_due) > 0 ? 700 : undefined,
+                    }}
+                  >
+                    {Number(credit.late_interest_due) > 0 ? formatMoney(credit.late_interest_due) : '—'}
+                  </td>
                   <td>{formatDate(credit.next_due_date)}</td>
                   <td>
                     <StatusTag status={credit.status} />

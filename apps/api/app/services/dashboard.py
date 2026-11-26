@@ -17,7 +17,7 @@ from app.schemas.dashboard import (
     RecentCredit,
     UpcomingInstallment,
 )
-from app.services import balances, delinquency, finance
+from app.services import balances, delinquency
 
 UPCOMING_LIMIT = 6
 RECENT_CREDITS_LIMIT = 5
@@ -81,6 +81,9 @@ def build(session: Session, today: date | None = None) -> DashboardResponse:
         overdue_balance=money(
             sum((balances.outstanding_amount(i) for i in overdue), ZERO_MONEY)
         ),
+        late_interest_total=money(
+            sum((delinquency.late_interest_due(i, today) for i in overdue), ZERO_MONEY)
+        ),
         week_expected_total=money(
             sum((balances.outstanding_amount(i) for i in this_week), ZERO_MONEY)
         ),
@@ -114,7 +117,7 @@ def overdue_report(session: Session, today: date | None = None) -> OverdueRespon
                 due_date=installment.due_date,
                 days_late=days,
                 overdue_balance=outstanding,
-                late_interest=finance.late_interest(outstanding, days),
+                late_interest=delinquency.late_interest_due(installment, today),
                 credit_status=credit.status,
                 last_payment_date=last_payment,
             )
@@ -125,5 +128,6 @@ def overdue_report(session: Session, today: date | None = None) -> OverdueRespon
         blocked_clients=clients_repo.count_blocked(session),
         overdue_balance=money(sum((r.overdue_balance for r in rows), ZERO_MONEY)),
         overdue_installments=len(rows),
+        late_interest_total=money(sum((r.late_interest for r in rows), ZERO_MONEY)),
         rows=rows,
     )

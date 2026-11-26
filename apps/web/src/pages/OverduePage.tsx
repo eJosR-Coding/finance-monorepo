@@ -59,6 +59,11 @@ export function OverduePage() {
           tone="alert"
         />
         <StatCard label={t('overdue.overdueInstallments')} value={data.overdue_installments} />
+        <StatCard
+          label={t('overdue.lateInterestTotal')}
+          value={formatMoney(data.late_interest_total)}
+          tone="alert"
+        />
       </div>
 
       <div

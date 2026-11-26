@@ -21,6 +21,7 @@ import { useCredit, useInvalidateAll } from '@/hooks/queries'
 import { useSingleSubmit } from '@/hooks/useSingleSubmit'
 import { errorCode, translateError } from '@/lib/errors'
 import { formatDate, formatMoney, todayIso } from '@/lib/format'
+import { decimalInput, decimalsOf } from '@/lib/inputs'
 import { paymentsApi } from '@/services/api'
 import type { PaymentMethod, PaymentPreview } from '@/types/api'
 
@@ -64,7 +65,8 @@ export function RegisterPaymentPage() {
   // Prefill with exactly what the installment owes - the common case.
   useEffect(() => {
     if (targetInstallment !== null && amount === '') {
-      setAmount(targetInstallment.outstanding_amount)
+      // Includes the mora: clearing the installment today means paying both.
+      setAmount(targetInstallment.total_due)
     }
   }, [targetInstallment, amount])
 
@@ -82,11 +84,28 @@ export function RegisterPaymentPage() {
     },
   })
 
+  // Field rules, checked before asking the API anything.
+  const amountError =
+    amount.trim() === ''
+      ? t('validation.required')
+      : !(Number(amount) > 0)
+        ? t('validation.amountPositive')
+        : decimalsOf(amount) > 2
+          ? t('validation.maxTwoDecimals')
+          : undefined
+  const dateError =
+    date === ''
+      ? t('validation.required')
+      : date > todayIso()
+        ? t('validation.dateNotFuture')
+        : credit !== undefined && date < credit.start_date
+          ? t('validation.paymentBeforeCredit', { date: formatDate(credit.start_date) })
+          : undefined
+
   // Re-ask the API whenever the amount, date or target changes.
   useEffect(() => {
     setApiError(null)
-    const parsed = Number(amount)
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    if (amountError !== undefined || dateError !== undefined) {
       setPreview(null)
       return
     }
@@ -143,6 +162,8 @@ export function RegisterPaymentPage() {
   const surplus = preview !== null && Number(preview.unapplied_amount) > 0
   const canSubmit =
     preview !== null &&
+    amountError === undefined &&
+    dateError === undefined &&
     Number(amount) > 0 &&
     !surplus &&
     !createMutation.isPending &&
@@ -200,12 +221,15 @@ export function RegisterPaymentPage() {
             label={t('payment.date')}
             htmlFor="date"
             tip={t('payment.dateTip')}
+            error={dateError}
             className="mb-4"
           >
             <input
               id="date"
               type="date"
-              className="input"
+              className={dateError ? 'input input-invalid' : 'input'}
+              max={todayIso()}
+              min={credit.start_date}
               value={date}
               onChange={(event) => setDate(event.target.value)}
             />
@@ -215,14 +239,15 @@ export function RegisterPaymentPage() {
             label={t('payment.amount')}
             htmlFor="amount"
             tip={t('payment.amountTip')}
+            error={amountError}
             className="mb-4"
           >
             <input
               id="amount"
-              className="input"
+              className={amountError ? 'input input-invalid' : 'input'}
               inputMode="decimal"
               value={amount}
-              onChange={(event) => setAmount(event.target.value)}
+              onChange={(event) => setAmount(decimalInput(event.target.value))}
             />
           </Field>
 

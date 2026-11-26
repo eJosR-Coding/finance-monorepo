@@ -190,7 +190,6 @@ def _widths(sheet) -> None:
 def _case_sheet(workbook: Workbook, case: AcademicCase) -> None:
     schedule = build_schedule(
         amount=case.amount,
-        rate_type=case.rate_type,
         annual_rate=case.annual_rate,
         start_date=case.start_date,
         term_days=case.term_days,
@@ -233,8 +232,8 @@ def _simulator_sheet(workbook: Workbook) -> None:
         row=34,
         column=1,
         value=(
-            "Limites del producto: monto maximo S/ 200.00, plazo maximo 14 dias. "
-            "Las filas sobrantes se ocultan solas cuando n es menor a 14."
+            "Limites del producto: monto maximo S/ 200.00, plazo maximo 150 dias (5 meses). "
+            "Este simulador muestra hasta 14 cuotas; las filas sobrantes se ocultan solas."
         ),
     ).font = Font(italic=True, size=9, color="FF605D5D")
     _widths(sheet)
