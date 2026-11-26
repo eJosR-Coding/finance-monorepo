@@ -329,6 +329,7 @@ export interface AppConfig {
   max_credit_amount: string
   min_term_days: number
   max_term_days: number
+  payment_frequency_days: number
   days_per_year: number
   money_decimals: number
   rate_percent_decimals: number

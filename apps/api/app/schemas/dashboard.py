@@ -79,6 +79,7 @@ class ConfigResponse(BaseModel):
     max_credit_amount: Money
     min_term_days: int
     max_term_days: int
+    payment_frequency_days: int
     days_per_year: int
     money_decimals: int
     rate_percent_decimals: int

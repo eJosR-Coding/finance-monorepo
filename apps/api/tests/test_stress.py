@@ -554,10 +554,10 @@ def test_crear_un_credito_crea_exactamente_sus_cuotas(
 
     from app.models import Installment
 
-    for count, frequency in [(1, 14), (2, 7), (7, 2), (14, 1)]:
+    for count in (1, 2, 4, 21):
         auth_client.post(
             "/api/credits",
-            json=_terms(client_id, installments_count=count, payment_frequency_days=frequency),
+            json=_terms(client_id, installments_count=count, term_days=count * 7),
         )
 
     credits = auth_client.get("/api/credits").json()["items"]

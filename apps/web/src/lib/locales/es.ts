@@ -198,9 +198,9 @@ export const es = {
     legalMax: 'Tasa maxima legal (BCRP): {{rate}} % TEA',
     amountTip: 'Capital que se entrega al cliente. Debe ser mayor a 0 y no superar {{amount}}.',
     startDateTip: 'Dia en que el cliente recibe el fiado. Desde aqui se cuentan los dias de cada cuota.',
-    termTip: 'Duracion total del credito en dias. Prestameami.pe admite hasta {{days}} dias (5 meses de 30 dias).',
-    installmentsTip: 'Cantidad de pagos iguales (metodo frances) en que se devolvera el credito.',
-    frequencyTip: 'Dias entre una cuota y la siguiente. Cuotas x frecuencia (+ gracia) no puede superar el plazo.',
+    termTip: 'Duracion total del credito en dias. Prestameami.pe admite hasta {{days}} dias (5 meses de 30 dias); con cuotas semanales caben hasta 21.',
+    installmentsTip: 'Cantidad de cuotas semanales iguales (metodo frances) en que se devolvera el credito.',
+    frequencyTip: 'Las cuotas son semanales: se paga una cada 7 dias desde la fecha de inicio (o desde el fin de la gracia).',
     installmentTip: 'Pago periodico compuesto por interes y amortizacion del capital.',
     rate: 'TEA',
     sectionGrace: 'Periodo de gracia',
@@ -240,6 +240,8 @@ export const es = {
       capital: 'Capital',
       installment: 'Cuota',
     },
+    weekly: 'Semanal',
+    maxWeeks: 'Caben hasta {{count}} cuotas semanales en el plazo',
   },
   creditDetail: {
     title: 'Credito {{code}}',
@@ -399,6 +401,8 @@ export const es = {
     limits: 'Limites de credito',
     maxAmount: 'Monto maximo por credito',
     maxTerm: 'Plazo maximo',
+    frequency: 'Frecuencia de cuotas',
+    frequencyValue: 'Semanal (cada {{days}} dias)',
     rates: 'Tasas y convenciones',
     defaultRate: 'TEA sugerida',
     lateRate: 'Tasa moratoria',
@@ -477,6 +481,7 @@ export const es = {
     RATE_DECIMALS: 'La TEA admite como maximo 2 decimales.',
     START_DATE_IN_FUTURE: 'La fecha de inicio no puede ser posterior a hoy.',
     PAYMENT_DATE_IN_FUTURE: 'La fecha del pago no puede ser posterior a hoy.',
+    FREQUENCY_NOT_WEEKLY: 'Las cuotas son semanales: la frecuencia debe ser de {{payment_frequency_days}} dias.',
   },
   duplicate: {
     title: '¿Registrarlo de todas formas?',
@@ -502,6 +507,7 @@ export const es = {
     graceMin: 'Ingresa al menos 1 dia de gracia.',
     lettersOnly: 'Solo se permiten letras.',
     paymentBeforeCredit: 'No puede ser anterior al inicio del credito ({{date}}).',
+    tooManyWeeks: 'En {{term}} dias caben como maximo {{max}} cuotas semanales.',
   },
 }
 

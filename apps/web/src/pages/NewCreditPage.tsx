@@ -32,7 +32,6 @@ interface FormState {
   startDate: string
   termDays: string
   installments: string
-  frequency: string
   annualRate: string
   graceType: GraceType
   graceDays: string
@@ -58,7 +57,6 @@ export function NewCreditPage() {
     startDate: todayIso(),
     termDays: '14',
     installments: '2',
-    frequency: '7',
     annualRate: '40.00',
     graceType: 'none',
     graceDays: '0',
@@ -84,6 +82,8 @@ export function NewCreditPage() {
 
   const maxAmount = config?.max_credit_amount ?? '200.00'
   const maxTerm = config?.max_term_days ?? 150
+  // Installments are always weekly; the backend owns the number.
+  const weekDays = config?.payment_frequency_days ?? 7
   const maxLegalRate = config?.max_legal_annual_rate ?? '114.13'
   const lateRate = simulation?.late_monthly_rate_percent ?? config?.late_monthly_rate_percent ?? '2.00'
   const blocked = client?.credit_status === 'blocked'
@@ -99,7 +99,7 @@ export function NewCreditPage() {
     const amount = Number(form.amount)
     const term = Number(form.termDays)
     const installments = Number(form.installments)
-    const frequency = Number(form.frequency)
+    const frequency = weekDays
     const rate = Number(form.annualRate)
     const grace = form.graceType === 'none' ? 0 : Number(form.graceDays)
 
@@ -119,9 +119,6 @@ export function NewCreditPage() {
     if (!isWholeNumber(form.installments) || installments < 1) {
       found.installments = t('validation.installmentsMin')
     }
-    if (!isWholeNumber(form.frequency) || frequency < 1) {
-      found.frequency = t('validation.frequencyMin')
-    }
 
     if (form.annualRate.trim() === '') found.annualRate = t('validation.required')
     else if (!Number.isFinite(rate) || rate < 0) found.annualRate = t('validation.rateNegative')
@@ -138,11 +135,13 @@ export function NewCreditPage() {
     if (
       found.termDays === undefined &&
       found.installments === undefined &&
-      found.frequency === undefined &&
       Number.isFinite(lastDay) &&
       lastDay > term
     ) {
-      found.installments = t('validation.scheduleExceedsTerm', { days: lastDay, term })
+      found.installments = t('validation.tooManyWeeks', {
+        max: Math.max(Math.floor((term - grace) / frequency), 0),
+        term,
+      })
     }
 
     setErrors(found)
@@ -158,11 +157,11 @@ export function NewCreditPage() {
       start_date: form.startDate,
       term_days: Number(form.termDays),
       installments_count: Number(form.installments),
-      payment_frequency_days: Number(form.frequency),
+      payment_frequency_days: weekDays,
       grace_type: form.graceType,
       grace_days: form.graceType === 'none' ? 0 : Number(form.graceDays),
     }
-  }, [client, form])
+  }, [client, form, weekDays])
 
   const simulateMutation = useMutation({
     mutationFn: () => {
@@ -173,7 +172,7 @@ export function NewCreditPage() {
         start_date: form.startDate,
         term_days: Number(form.termDays),
         installments_count: Number(form.installments),
-        payment_frequency_days: Number(form.frequency),
+        payment_frequency_days: weekDays,
         grace_type: form.graceType,
         grace_days: form.graceType === 'none' ? 0 : Number(form.graceDays),
       }
@@ -303,6 +302,20 @@ export function NewCreditPage() {
               htmlFor="installments"
               tip={t('newCredit.installmentsTip')}
               error={errors.installments}
+              hint={
+                isWholeNumber(form.termDays)
+                  ? t('newCredit.maxWeeks', {
+                      count: Math.max(
+                        Math.floor(
+                          (Number(form.termDays) -
+                            (form.graceType === 'none' ? 0 : Number(form.graceDays) || 0)) /
+                            weekDays,
+                        ),
+                        0,
+                      ),
+                    })
+                  : undefined
+              }
             >
               <input
                 id="installments"
@@ -316,15 +329,14 @@ export function NewCreditPage() {
               label={t('newCredit.frequency')}
               htmlFor="frequency"
               tip={t('newCredit.frequencyTip')}
-              error={errors.frequency}
-              hint={t('newCredit.frequencySuffix', { days: form.frequency })}
+              hint={t('newCredit.frequencySuffix', { days: weekDays })}
             >
               <input
                 id="frequency"
-                className={errors.frequency ? 'input input-invalid' : 'input'}
-                inputMode="numeric"
-                value={form.frequency}
-                onChange={(event) => set('frequency', integerInput(event.target.value))}
+                className="input"
+                value={t('newCredit.weekly')}
+                readOnly
+                disabled
               />
             </Field>
           </div>

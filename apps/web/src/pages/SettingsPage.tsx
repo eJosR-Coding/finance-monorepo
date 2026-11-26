@@ -52,6 +52,10 @@ export function SettingsPage() {
           label={t('settings.maxTerm')}
           value={`${config.max_term_days} ${t('common.days')}`}
         />
+        <ReadOnly
+          label={t('settings.frequency')}
+          value={t('settings.frequencyValue', { days: config.payment_frequency_days })}
+        />
       </div>
 
       <div className="hr" />

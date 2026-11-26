@@ -21,7 +21,12 @@ class CreditTerms(BaseModel):
     start_date: date = Field(examples=["2026-09-12"])
     term_days: int = Field(ge=1, examples=[14])
     installments_count: int = Field(ge=1, examples=[2])
-    payment_frequency_days: int = Field(ge=1, examples=[7])
+    payment_frequency_days: int = Field(
+        default=settings.payment_frequency_days,
+        ge=1,
+        examples=[7],
+        description="Cuotas semanales: siempre 7 dias. Si se omite, se asume 7.",
+    )
     grace_type: GraceType = Field(default=GraceType.none)
     grace_days: int = Field(default=0, ge=0)
 

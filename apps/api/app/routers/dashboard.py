@@ -31,6 +31,7 @@ def config() -> ConfigResponse:
         max_credit_amount=settings.max_credit_amount,
         min_term_days=settings.min_term_days,
         max_term_days=settings.max_term_days,
+        payment_frequency_days=settings.payment_frequency_days,
         days_per_year=settings.days_per_year,
         money_decimals=settings.money_decimals,
         rate_percent_decimals=settings.rate_percent_decimals,

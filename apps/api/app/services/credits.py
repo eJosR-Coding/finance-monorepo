@@ -44,8 +44,20 @@ def _assert_start_not_in_future(start: date) -> None:
         )
 
 
+def _assert_weekly(payload: CreditTerms) -> None:
+    """Every credit is repaid in weekly installments (one every 7 days)."""
+    weekly = settings.payment_frequency_days
+    if payload.payment_frequency_days != weekly:
+        raise BusinessRuleError(
+            "FREQUENCY_NOT_WEEKLY",
+            f"Las cuotas son semanales: la frecuencia debe ser de {weekly} dias.",
+            payment_frequency_days=weekly,
+        )
+
+
 def simulate(payload: SimulationRequest) -> SimulationResponse:
     _assert_start_not_in_future(payload.start_date)
+    _assert_weekly(payload)
     schedule = finance.build_schedule(
         amount=payload.amount,
         annual_rate=payload.annual_rate,
@@ -132,6 +144,7 @@ def create(session: Session, payload: CreditTerms, today: date | None = None) ->
             raise NotFoundError("CLIENT_NOT_FOUND", "El cliente indicado no existe.")
         assert_client_can_borrow(client)
         _assert_start_not_in_future(payload.start_date)
+        _assert_weekly(payload)
 
         if not getattr(payload, "allow_duplicate", False):
             twin = _recent_duplicate(client, payload)

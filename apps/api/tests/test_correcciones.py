@@ -59,27 +59,64 @@ def test_el_detalle_del_credito_no_trae_tcea(auth_client: TestClient, client_id:
 # ── Plazo maximo de 5 meses (150 dias) ─────────────────────────────────────
 
 
-def test_credito_a_5_meses_con_cuotas_mensuales() -> None:
-    schedule = finance.build_schedule(
-        amount=Decimal("200.00"), annual_rate=Decimal("40.00"), start_date=TODAY,
-        term_days=150, installments_count=5, payment_frequency_days=30,
+def test_credito_a_5_meses_con_cuotas_semanales(
+    auth_client: TestClient, client_id: int
+) -> None:
+    """150 dias caben 21 cuotas semanales (147 dias)."""
+    response = auth_client.post(
+        "/api/credits",
+        json=_terms(client_id, amount="200.00", term_days=150, installments_count=21),
     )
-    assert len(schedule.rows) == 5
-    assert schedule.rows[-1].due_date == TODAY + timedelta(days=150)
-    assert schedule.final_balance == Decimal("0.00")
+    assert response.status_code == 201, response.text
+    credit = response.json()
+    dues = [i["due_date"] for i in credit["installments"]]
+    assert len(dues) == 21
+    assert dues[-1] == (TODAY + timedelta(days=147)).isoformat()
+    assert credit["outstanding_balance"] == credit["total_payment"]
+
+
+def test_22_cuotas_semanales_no_caben_en_150_dias(
+    auth_client: TestClient, client_id: int
+) -> None:
+    response = auth_client.post(
+        "/api/credits/simulate",
+        json=_terms(client_id, term_days=150, installments_count=22),
+    )
+    assert response.json()["code"] == "SCHEDULE_EXCEEDS_TERM"
+
+
+@pytest.mark.parametrize("frequency", [1, 14, 30])
+def test_las_cuotas_son_siempre_semanales(
+    auth_client: TestClient, client_id: int, frequency: int
+) -> None:
+    response = auth_client.post(
+        "/api/credits/simulate",
+        json=_terms(client_id, payment_frequency_days=frequency, installments_count=1),
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "FREQUENCY_NOT_WEEKLY"
+
+
+def test_sin_frecuencia_se_asume_semanal(auth_client: TestClient, client_id: int) -> None:
+    terms = _terms(client_id)
+    del terms["payment_frequency_days"]
+    body = auth_client.post("/api/credits/simulate", json=terms).json()
+    assert body["payment_frequency_days"] == 7
 
 
 def test_plazo_de_151_dias_es_rechazado() -> None:
     with pytest.raises(BusinessRuleError) as error:
         finance.build_schedule(
             amount=Decimal("200.00"), annual_rate=Decimal("40.00"), start_date=TODAY,
-            term_days=151, installments_count=5, payment_frequency_days=30,
+            term_days=151, installments_count=21, payment_frequency_days=7,
         )
     assert error.value.code == "TERM_ABOVE_MAX"
 
 
-def test_config_expone_150_dias(client: TestClient) -> None:
-    assert client.get("/api/config").json()["max_term_days"] == 150
+def test_config_expone_150_dias_y_cuotas_semanales(client: TestClient) -> None:
+    config = client.get("/api/config").json()
+    assert config["max_term_days"] == 150
+    assert config["payment_frequency_days"] == 7
 
 
 # ── Validaciones de entrada ────────────────────────────────────────────────

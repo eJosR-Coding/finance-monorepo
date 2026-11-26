@@ -14,6 +14,7 @@ Proyecto academico del curso de **Finanzas e Ingenieria Economica**.
 | --- | --- |
 | Monto maximo por credito | S/ 200.00 |
 | Plazo maximo | 150 dias (5 meses de 30 dias) |
+| Cuotas | Semanales: una cada 7 dias (hasta 21 en 150 dias) |
 | Tasa | Solo TEA (tasa efectiva anual); no hay tasa nominal ni TCEA |
 | Moneda | PEN (S/) |
 | Metodo de amortizacion | Frances (cuota constante) |
