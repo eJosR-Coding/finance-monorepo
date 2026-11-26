@@ -1,4 +1,4 @@
-/** The small "?" glyph next to TEA / TCEA / late-rate labels. */
+/** The small "?" glyph next to form labels: TEA, term, late rate and the rest. */
 
 export function Tooltip({ text }: { text: string }) {
   return (

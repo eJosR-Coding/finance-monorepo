@@ -105,6 +105,12 @@ export function ClientDetailPage() {
           value={formatMoney(client.outstanding_balance)}
           size="sm"
         />
+        <StatCard
+          label={t('clientDetail.lateInterest')}
+          value={formatMoney(client.late_interest_due)}
+          size="sm"
+          tone={Number(client.late_interest_due) > 0 ? 'alert' : 'default'}
+        />
         <StatCard label={t('clientDetail.activeCredits')} value={client.active_credits} size="sm" />
         <StatCard
           label={t('clientDetail.totalPaid')}
@@ -155,6 +161,7 @@ export function ClientDetailPage() {
                 <th>{t('clientDetail.columns.amount')}</th>
                 <th>{t('clientDetail.columns.installments')}</th>
                 <th>{t('clientDetail.columns.balance')}</th>
+                <th>{t('clientDetail.columns.late')}</th>
                 <th>{t('clientDetail.columns.status')}</th>
                 <th />
               </tr>
@@ -167,6 +174,15 @@ export function ClientDetailPage() {
                   <td className="num">{formatMoney(credit.amount)}</td>
                   <td className="num">{credit.installments_count}</td>
                   <td className="num">{formatMoney(credit.outstanding_balance)}</td>
+                  <td
+                    className="num"
+                    style={{
+                      color: Number(credit.late_interest_due) > 0 ? 'var(--color-accent-700)' : undefined,
+                      fontWeight: Number(credit.late_interest_due) > 0 ? 700 : undefined,
+                    }}
+                  >
+                    {Number(credit.late_interest_due) > 0 ? formatMoney(credit.late_interest_due) : '—'}
+                  </td>
                   <td>
                     <StatusTag status={credit.status} />
                   </td>

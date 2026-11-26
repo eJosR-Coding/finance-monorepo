@@ -13,8 +13,7 @@ Convenciones: metodo frances, base 360 dias, tasas con 7 decimales en porcentaje
 | Variable | Valor |
 | --- | --- |
 | Capital (P) | S/ 200.00 |
-| Tipo de tasa | TEA |
-| Tasa anual | 60.00 % |
+| TEA | 60.00 % |
 | Fecha de inicio | 12/09/2026 |
 | Plazo | 14 dias |
 | Numero de cuotas (n) | 2 |
@@ -54,7 +53,6 @@ C = 101.38
 | Cuota constante | S/ 101.38 |
 | Interes total | S/ 2.76 |
 | Total a pagar | S/ 202.76 |
-| TCEA | 60.00 % |
 | **Saldo final** | **S/ 0.00** |
 
 ---
@@ -66,8 +64,7 @@ C = 101.38
 | Variable | Valor |
 | --- | --- |
 | Capital (P) | S/ 120.00 |
-| Tipo de tasa | TEA |
-| Tasa anual | 40.00 % |
+| TEA | 40.00 % |
 | Fecha de inicio | 12/09/2026 |
 | Plazo | 14 dias |
 | Numero de cuotas (n) | 2 |
@@ -107,7 +104,6 @@ C = 60.59
 | Cuota constante | S/ 60.59 |
 | Interes total | S/ 1.19 |
 | Total a pagar | S/ 121.19 |
-| TCEA | 40.00 % |
 | **Saldo final** | **S/ 0.00** |
 
 > Nota: la ultima cuota es S/ 60.60 y no S/ 60.59 (diferencia de S/ 0.01). Es el ajuste de redondeo que absorbe la ultima cuota para que el saldo cierre exactamente en S/ 0.00.

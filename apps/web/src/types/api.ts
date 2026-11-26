@@ -5,7 +5,6 @@
  */
 
 export type ClientCreditStatus = 'enabled' | 'blocked'
-export type RateType = 'TNA' | 'TEA'
 export type GraceType = 'none' | 'partial' | 'total'
 export type CreditStatus = 'active' | 'paid' | 'overdue'
 export type InstallmentStatus = 'pending' | 'paid' | 'overdue'
@@ -49,6 +48,7 @@ export interface Client {
 export interface ClientListItem extends Client {
   active_credits: number
   outstanding_balance: string
+  late_interest_due: string
   last_movement_at: string | null
 }
 
@@ -84,7 +84,6 @@ export interface ClientPayload {
 export interface CreditTerms {
   client_id: number
   amount: string
-  rate_type: RateType
   annual_rate: string
   start_date: string
   term_days: number
@@ -111,7 +110,6 @@ export interface ScheduleRow {
 export interface Simulation {
   amount: string
   financed_principal: string
-  rate_type: RateType
   annual_rate: string
   periodic_rate: string
   periodic_rate_percent: string
@@ -119,7 +117,6 @@ export interface Simulation {
   total_interest: string
   total_payment: string
   final_balance: string
-  tcea: string
   term_days: number
   installments_count: number
   payment_frequency_days: number
@@ -142,6 +139,10 @@ export interface Installment {
   paid_amount: string
   outstanding_amount: string
   days_late: number
+  /** Mora accrued and still unpaid as of today. */
+  late_interest: string
+  /** outstanding_amount + late_interest: what clears the installment today. */
+  total_due: string
 }
 
 export interface Credit {
@@ -151,7 +152,6 @@ export interface Credit {
   amount: string
   start_date: string
   term_days: number
-  rate_type: RateType
   annual_rate: string
   periodic_rate: string
   periodic_rate_percent: string
@@ -169,14 +169,17 @@ export interface Credit {
 export interface CreditListItem extends Credit {
   client_name: string
   next_due_date: string | null
+  days_late: number
+  late_interest_due: string
 }
 
 export interface CreditDetail extends CreditListItem {
   client_dni: string
   client_credit_status: ClientCreditStatus
   installment_amount: string
-  tcea: string
   late_monthly_rate_percent: string
+  overdue_amount: string
+  total_due_today: string
   installments: Installment[]
 }
 
@@ -291,6 +294,7 @@ export interface Dashboard {
   blocked_clients: number
   overdue_installments: number
   overdue_balance: string
+  late_interest_total: string
   week_expected_total: string
   week_expected_count: number
   upcoming_installments: UpcomingInstallment[]
@@ -315,6 +319,7 @@ export interface OverdueReport {
   blocked_clients: number
   overdue_balance: string
   overdue_installments: number
+  late_interest_total: string
   rows: OverdueRow[]
 }
 

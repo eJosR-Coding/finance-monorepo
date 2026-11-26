@@ -100,6 +100,40 @@ export function CreditDetailPage() {
         />
       </div>
 
+      {Number(credit.overdue_amount) > 0 && (
+        <div
+          className="card"
+          role="alert"
+          style={{
+            padding: '16px 20px',
+            marginBottom: 32,
+            borderLeft: '4px solid var(--color-accent)',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+            gap: 16,
+          }}
+        >
+          <MoraItem
+            label={t('creditDetail.daysLate')}
+            value={t('creditDetail.daysLateValue', { count: credit.days_late })}
+          />
+          <MoraItem
+            label={t('creditDetail.overdueAmount')}
+            value={formatMoney(credit.overdue_amount)}
+          />
+          <MoraItem
+            label={t('creditDetail.lateInterest')}
+            value={formatMoney(credit.late_interest_due)}
+            accent
+          />
+          <MoraItem
+            label={t('creditDetail.totalDueToday')}
+            value={formatMoney(credit.total_due_today)}
+            accent
+          />
+        </div>
+      )}
+
       <h2 style={{ fontSize: 18, marginBottom: 16 }}>{t('creditDetail.terms')}</h2>
       <div
         style={{
@@ -109,7 +143,6 @@ export function CreditDetailPage() {
           marginBottom: 32,
         }}
       >
-        <Term label={t('creditDetail.rateType')} value={credit.rate_type} />
         <Term label={t('creditDetail.annualRate')} value={`${credit.annual_rate} %`} />
         <Term label={t('creditDetail.periodicRate')} value={`${credit.periodic_rate_percent} %`} />
         <Term label={t('creditDetail.term')} value={`${credit.term_days} ${t('common.days')}`} />
@@ -119,7 +152,6 @@ export function CreditDetailPage() {
           value={`${credit.payment_frequency_days} ${t('common.days')}`}
         />
         <Term label={t('creditDetail.grace')} value={graceLabel} />
-        <Term label="TCEA" value={`${credit.tcea} %`} />
         <Term
           label={t('creditDetail.lateRate')}
           value={`${credit.late_monthly_rate_percent} % ${t('common.of')} 30 ${t('common.days')}`}
@@ -140,6 +172,9 @@ export function CreditDetailPage() {
               <th>{t('creditDetail.columns.amortization')}</th>
               <th>{t('creditDetail.columns.installment')}</th>
               <th>{t('creditDetail.columns.closing')}</th>
+              <th>{t('creditDetail.columns.daysLate')}</th>
+              <th>{t('creditDetail.columns.late')}</th>
+              <th>{t('creditDetail.columns.totalDue')}</th>
               <th>{t('creditDetail.columns.status')}</th>
             </tr>
           </thead>
@@ -153,6 +188,20 @@ export function CreditDetailPage() {
                 <td className="num">{formatMoney(row.amortization_amount)}</td>
                 <td className="num">{formatMoney(row.installment_amount)}</td>
                 <td className="num">{formatMoney(row.closing_balance)}</td>
+                <td className="num">{row.days_late > 0 ? row.days_late : '—'}</td>
+                <td
+                  className="num"
+                  style={
+                    Number(row.late_interest) > 0
+                      ? { color: 'var(--color-accent-700)', fontWeight: 700 }
+                      : undefined
+                  }
+                >
+                  {Number(row.late_interest) > 0 ? formatMoney(row.late_interest) : '—'}
+                </td>
+                <td className="num">
+                  {row.status === 'paid' ? '—' : formatMoney(row.total_due)}
+                </td>
                 <td>
                   <StatusTag status={row.status} />
                 </td>
@@ -215,6 +264,26 @@ function Term({ label, value }: { label: string; value: string }) {
         {label}
       </div>
       <div style={{ fontWeight: 700, fontSize: 14.5, marginTop: 2 }}>{value}</div>
+    </div>
+  )
+}
+
+function MoraItem({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) {
+  return (
+    <div>
+      <div style={{ fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', opacity: 0.6 }}>
+        {label}
+      </div>
+      <div
+        style={{
+          fontWeight: 800,
+          fontSize: 18,
+          marginTop: 2,
+          color: accent ? 'var(--color-accent-700)' : undefined,
+        }}
+      >
+        {value}
+      </div>
     </div>
   )
 }

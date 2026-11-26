@@ -23,6 +23,7 @@ import { useClient, useConfig, useInvalidateAll } from '@/hooks/queries'
 import { useSingleSubmit } from '@/hooks/useSingleSubmit'
 import { errorCode, translateError } from '@/lib/errors'
 import { formatDate, formatMoney, todayIso } from '@/lib/format'
+import { decimalInput, decimalsOf, integerInput, isWholeNumber } from '@/lib/inputs'
 import { creditsApi } from '@/services/api'
 import type { ClientListItem, CreditTerms, GraceType, Simulation } from '@/types/api'
 
@@ -32,7 +33,6 @@ interface FormState {
   termDays: string
   installments: string
   frequency: string
-  rateType: 'TEA' | 'TNA'
   annualRate: string
   graceType: GraceType
   graceDays: string
@@ -59,7 +59,6 @@ export function NewCreditPage() {
     termDays: '14',
     installments: '2',
     frequency: '7',
-    rateType: 'TEA',
     annualRate: '40.00',
     graceType: 'none',
     graceDays: '0',
@@ -84,7 +83,7 @@ export function NewCreditPage() {
   }, [config])
 
   const maxAmount = config?.max_credit_amount ?? '200.00'
-  const maxTerm = config?.max_term_days ?? 14
+  const maxTerm = config?.max_term_days ?? 150
   const maxLegalRate = config?.max_legal_annual_rate ?? '114.13'
   const lateRate = simulation?.late_monthly_rate_percent ?? config?.late_monthly_rate_percent ?? '2.00'
   const blocked = client?.credit_status === 'blocked'
@@ -101,23 +100,48 @@ export function NewCreditPage() {
     const term = Number(form.termDays)
     const installments = Number(form.installments)
     const frequency = Number(form.frequency)
+    const rate = Number(form.annualRate)
     const grace = form.graceType === 'none' ? 0 : Number(form.graceDays)
 
-    if (!Number.isFinite(amount) || amount <= 0) found.amount = t('validation.amountPositive')
+    if (form.amount.trim() === '') found.amount = t('validation.required')
+    else if (!Number.isFinite(amount) || amount <= 0) found.amount = t('validation.amountPositive')
+    else if (decimalsOf(form.amount) > 2) found.amount = t('validation.maxTwoDecimals')
     else if (amount > Number(maxAmount)) {
       found.amount = t('validation.amountMax', { amount: formatMoney(maxAmount) })
     }
-    if (!Number.isFinite(term) || term < 1 || term > maxTerm) {
+
+    if (form.startDate === '') found.startDate = t('validation.required')
+    else if (form.startDate > todayIso()) found.startDate = t('validation.dateNotFuture')
+
+    if (!isWholeNumber(form.termDays) || term < 1 || term > maxTerm) {
       found.termDays = t('validation.termRange', { max: maxTerm })
     }
-    if (!Number.isFinite(installments) || installments < 1) {
+    if (!isWholeNumber(form.installments) || installments < 1) {
       found.installments = t('validation.installmentsMin')
     }
-    if (!Number.isFinite(frequency) || frequency < 1) found.frequency = t('validation.frequencyMin')
-    if (Number(form.annualRate) < 0) found.annualRate = t('validation.rateNegative')
+    if (!isWholeNumber(form.frequency) || frequency < 1) {
+      found.frequency = t('validation.frequencyMin')
+    }
+
+    if (form.annualRate.trim() === '') found.annualRate = t('validation.required')
+    else if (!Number.isFinite(rate) || rate < 0) found.annualRate = t('validation.rateNegative')
+    else if (decimalsOf(form.annualRate) > 2) found.annualRate = t('validation.maxTwoDecimals')
+    else if (rate > Number(maxLegalRate)) {
+      found.annualRate = t('validation.rateAboveLegal', { rate: maxLegalRate })
+    }
+
+    if (form.graceType !== 'none' && (!isWholeNumber(form.graceDays) || grace < 1)) {
+      found.graceDays = t('validation.graceMin')
+    }
 
     const lastDay = grace + installments * frequency
-    if (Number.isFinite(lastDay) && lastDay > term) {
+    if (
+      found.termDays === undefined &&
+      found.installments === undefined &&
+      found.frequency === undefined &&
+      Number.isFinite(lastDay) &&
+      lastDay > term
+    ) {
       found.installments = t('validation.scheduleExceedsTerm', { days: lastDay, term })
     }
 
@@ -130,7 +154,6 @@ export function NewCreditPage() {
     return {
       client_id: client.id,
       amount: form.amount,
-      rate_type: form.rateType,
       annual_rate: form.annualRate,
       start_date: form.startDate,
       term_days: Number(form.termDays),
@@ -146,7 +169,6 @@ export function NewCreditPage() {
       const payload = {
         client_id: client?.id ?? null,
         amount: form.amount,
-        rate_type: form.rateType,
         annual_rate: form.annualRate,
         start_date: form.startDate,
         term_days: Number(form.termDays),
@@ -238,18 +260,20 @@ export function NewCreditPage() {
                 className={errors.amount ? 'input input-invalid' : 'input'}
                 inputMode="decimal"
                 value={form.amount}
-                onChange={(event) => set('amount', event.target.value)}
+                onChange={(event) => set('amount', decimalInput(event.target.value))}
               />
             </Field>
             <Field
               label={t('newCredit.startDate')}
               htmlFor="startDate"
               tip={t('newCredit.startDateTip')}
+              error={errors.startDate}
             >
               <input
                 id="startDate"
                 type="date"
-                className="input"
+                className={errors.startDate ? 'input input-invalid' : 'input'}
+                max={todayIso()}
                 value={form.startDate}
                 onChange={(event) => set('startDate', event.target.value)}
               />
@@ -271,7 +295,7 @@ export function NewCreditPage() {
                 className={errors.termDays ? 'input input-invalid' : 'input'}
                 inputMode="numeric"
                 value={form.termDays}
-                onChange={(event) => set('termDays', event.target.value)}
+                onChange={(event) => set('termDays', integerInput(event.target.value))}
               />
             </Field>
             <Field
@@ -285,7 +309,7 @@ export function NewCreditPage() {
                 className={errors.installments ? 'input input-invalid' : 'input'}
                 inputMode="numeric"
                 value={form.installments}
-                onChange={(event) => set('installments', event.target.value)}
+                onChange={(event) => set('installments', integerInput(event.target.value))}
               />
             </Field>
             <Field
@@ -300,41 +324,29 @@ export function NewCreditPage() {
                 className={errors.frequency ? 'input input-invalid' : 'input'}
                 inputMode="numeric"
                 value={form.frequency}
-                onChange={(event) => set('frequency', event.target.value)}
+                onChange={(event) => set('frequency', integerInput(event.target.value))}
               />
             </Field>
           </div>
 
           <div className="hr" style={{ marginTop: 24 }} />
           <p className="sectitle">{t('newCredit.sectionRate')}</p>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-            <Field label={t('newCredit.rateType')} htmlFor="rateType" tip={t('newCredit.rateTypeTip')}>
-              <select
-                id="rateType"
-                className="input"
-                value={form.rateType}
-                onChange={(event) => set('rateType', event.target.value as 'TEA' | 'TNA')}
-              >
-                <option value="TEA">TEA</option>
-                <option value="TNA">TNA</option>
-              </select>
-            </Field>
-            <Field
-              label={`${t('newCredit.rate')} (%)`}
-              htmlFor="annualRate"
-              error={errors.annualRate}
-              tip={form.rateType === 'TEA' ? t('newCredit.teaTip') : t('newCredit.tnaTip')}
-              hint={t('newCredit.legalMax', { rate: maxLegalRate })}
-            >
-              <input
-                id="annualRate"
-                className={errors.annualRate ? 'input input-invalid' : 'input'}
-                inputMode="decimal"
-                value={form.annualRate}
-                onChange={(event) => set('annualRate', event.target.value)}
-              />
-            </Field>
-          </div>
+          <Field
+            label={`${t('newCredit.rate')} (%)`}
+            htmlFor="annualRate"
+            error={errors.annualRate}
+            tip={t('newCredit.teaTip')}
+            hint={t('newCredit.legalMax', { rate: maxLegalRate })}
+            className="max-w-[260px]"
+          >
+            <input
+              id="annualRate"
+              className={errors.annualRate ? 'input input-invalid' : 'input'}
+              inputMode="decimal"
+              value={form.annualRate}
+              onChange={(event) => set('annualRate', decimalInput(event.target.value))}
+            />
+          </Field>
 
           <div className="hr" style={{ marginTop: 24 }} />
           <p className="sectitle">{t('newCredit.sectionGrace')}</p>
@@ -350,14 +362,19 @@ export function NewCreditPage() {
               ]}
             />
             {form.graceType !== 'none' && (
-              <Field label={t('newCredit.graceDays')} htmlFor="graceDays" tip={t('newCredit.graceTip')}>
+              <Field
+                label={t('newCredit.graceDays')}
+                htmlFor="graceDays"
+                tip={t('newCredit.graceTip')}
+                error={errors.graceDays}
+              >
                 <input
                   id="graceDays"
-                  className="input"
+                  className={errors.graceDays ? 'input input-invalid' : 'input'}
                   inputMode="numeric"
                   style={{ width: 120 }}
                   value={form.graceDays}
-                  onChange={(event) => set('graceDays', event.target.value)}
+                  onChange={(event) => set('graceDays', integerInput(event.target.value))}
                 />
               </Field>
             )}
@@ -446,7 +463,6 @@ export function NewCreditPage() {
                   label={t('newCredit.totalPayment')}
                   value={formatMoney(simulation.total_payment)}
                 />
-                <Row label={t('newCredit.tcea')} value={`${simulation.tcea} %`} tip={t('newCredit.tceaTip')} />
 
                 <div className="hr" style={{ margin: '14px 0' }} />
                 <p className="sectitle" style={{ marginBottom: 10 }}>

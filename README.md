@@ -13,7 +13,8 @@ Proyecto academico del curso de **Finanzas e Ingenieria Economica**.
 | Regla | Valor |
 | --- | --- |
 | Monto maximo por credito | S/ 200.00 |
-| Plazo maximo | 14 dias |
+| Plazo maximo | 150 dias (5 meses de 30 dias) |
+| Tasa | Solo TEA (tasa efectiva anual); no hay tasa nominal ni TCEA |
 | Moneda | PEN (S/) |
 | Metodo de amortizacion | Frances (cuota constante) |
 | Ano financiero | 360 dias |
@@ -25,8 +26,12 @@ Proyecto academico del curso de **Finanzas e Ingenieria Economica**.
 La tasa maxima legal es la del BCRP para operaciones entre personas ajenas al
 sistema financiero en moneda nacional (vigente del 01/05/2026 al 31/10/2026).
 El BCRP la actualiza cada seis meses: no esta fija en el codigo, se cambia en
-la configuracion. Una TNA se compara por su TEA equivalente,
-`(1 + TNA/m)^m - 1` con `m = 360 / frecuencia`.
+la configuracion.
+
+**Mora visible.** Cada cuota vencida muestra sus dias de atraso, el interes
+moratorio pendiente (neto de lo ya cobrado) y el total a pagar hoy. El credito,
+la ficha del cliente, los listados, Morosos y el dashboard muestran la mora
+acumulada. Al registrar un pago, el monto sugerido ya incluye la mora.
 
 Un cliente con una obligacion vencida queda **bloqueado** y no puede recibir un
 nuevo credito hasta regularizar su deuda. El bloqueo se revierte solo cuando
@@ -265,7 +270,7 @@ honesto que un proceso programado.
 compensatorio y capital. La API devuelve cuanto fue a cada componente.
 
 **La base tambien defiende las reglas (informe 8.7).** Ademas de la validacion
-del servicio hay `CHECK` de monto (0 < monto <= 200), plazo (1 a 14 dias),
+del servicio hay `CHECK` de monto (0 < monto <= 200), plazo (1 a 150 dias),
 cuotas, frecuencia e imputacion exacta del pago (mora + interes + capital =
 monto recibido), y las claves foraneas son `ON DELETE RESTRICT`: no se puede
 borrar un cliente con creditos ni un credito con cuotas o pagos.
@@ -280,8 +285,7 @@ fuente de verdad, asi que:
   configuracion y crearla dejaria la documentacion peleada con la base.
 - La tasa moratoria se muestra pero no se edita por credito: es un parametro del
   sistema (`GET /api/config`).
-- La TCEA se calcula de verdad, `(1 + i)^(360/f) − 1`, en vez del valor de
-  ejemplo del comp.
+- No se muestra TCEA: el producto trabaja solo con la TEA pactada.
 
 ---
 
@@ -291,7 +295,7 @@ fuente de verdad, asi que:
 cd apps/api && uv run pytest
 ```
 
-Cubren la conversion de tasas (TEA y TNA, base 360), el metodo frances, el caso
+Cubren la conversion de la TEA a la tasa del periodo (base 360), el metodo frances, el caso
 de tasa cero, los limites de monto y plazo, los periodos de gracia, el interes
 moratorio, el bloqueo y desbloqueo de clientes morosos, y el flujo completo de
 la demo a traves de HTTP. Incluye un barrido de 100 combinaciones de monto,
