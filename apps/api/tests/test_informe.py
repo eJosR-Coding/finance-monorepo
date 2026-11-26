@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.enums import CreditStatus, GraceType, RateType, UserStatus
+from app.core.enums import CreditStatus, GraceType, UserStatus
 from app.core.errors import BusinessRuleError
 from app.models import Client, Credit, Payment, User
 from app.services import finance
@@ -23,10 +23,9 @@ from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD, TODAY
 CAP = settings.max_legal_annual_rate
 
 
-def _schedule(rate_type: RateType, annual: str, frequency: int = 7):
+def _schedule(annual: str, frequency: int = 7):
     return finance.build_schedule(
         amount=Decimal("100.00"),
-        rate_type=rate_type,
         annual_rate=Decimal(annual),
         start_date=TODAY,
         term_days=14,
@@ -40,42 +39,19 @@ def _schedule(rate_type: RateType, annual: str, frequency: int = 7):
 
 
 def test_tea_igual_al_tope_legal_se_acepta() -> None:
-    assert _schedule(RateType.TEA, str(CAP)).final_balance == Decimal("0.00")
+    assert _schedule(str(CAP)).final_balance == Decimal("0.00")
 
 
 def test_tea_por_encima_del_tope_legal_se_rechaza() -> None:
     with pytest.raises(BusinessRuleError) as error:
-        _schedule(RateType.TEA, str(CAP + Decimal("0.01")))
+        _schedule(str(CAP + Decimal("0.01")))
     assert error.value.code == "RATE_ABOVE_LEGAL_MAX"
-
-
-def test_la_tna_se_compara_por_su_tea_equivalente() -> None:
-    """TNA 80 % capitalizable cada 7 dias equivale a una TEA de ~121 %: excede."""
-    effective = finance.effective_annual_rate(RateType.TNA, Decimal("80.00"), 7)
-    assert effective > CAP
-    with pytest.raises(BusinessRuleError) as error:
-        _schedule(RateType.TNA, "80.00")
-    assert error.value.code == "RATE_ABOVE_LEGAL_MAX"
-
-
-def test_una_tna_cuya_tea_queda_bajo_el_tope_se_acepta() -> None:
-    effective = finance.effective_annual_rate(RateType.TNA, Decimal("70.00"), 7)
-    assert effective < CAP
-    assert _schedule(RateType.TNA, "70.00").final_balance == Decimal("0.00")
-
-
-def test_conversion_tna_a_tea_usa_la_formula_del_informe() -> None:
-    """6.3.3: TEA = (1 + j/m)^m - 1, con m = 360 / frecuencia."""
-    j, days = Decimal("0.60"), 7
-    m = Decimal(360) / Decimal(days)
-    expected = ((1 + j / m) ** m - 1) * 100
-    assert finance.effective_annual_rate(RateType.TNA, Decimal("60.00"), days) == expected
 
 
 def test_el_tope_es_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "max_legal_annual_rate", Decimal("30.00"))
     with pytest.raises(BusinessRuleError):
-        _schedule(RateType.TEA, "40.00")
+        _schedule("40.00")
 
 
 def test_la_api_rechaza_la_simulacion_sobre_el_tope(
@@ -86,7 +62,6 @@ def test_la_api_rechaza_la_simulacion_sobre_el_tope(
         json={
             "client_id": client_id,
             "amount": "100.00",
-            "rate_type": "TEA",
             "annual_rate": "150.00",
             "start_date": TODAY.isoformat(),
             "term_days": 14,
@@ -178,7 +153,6 @@ def test_dashboard_cuenta_clientes_activos_y_creditos_vencidos(
     terms = {
         "client_id": client_id,
         "amount": "100.00",
-        "rate_type": "TEA",
         "annual_rate": "40.00",
         "start_date": "2026-08-01",  # vencido respecto de TODAY
         "term_days": 14,
@@ -200,7 +174,6 @@ def _raw_credit(client_id: int, **overrides) -> Credit:
         amount=Decimal("100.00"),
         start_date=date(2026, 9, 12),
         term_days=14,
-        rate_type=RateType.TEA,
         annual_rate=Decimal("40.00"),
         periodic_rate=Decimal("0.006563965"),
         installments_count=2,
@@ -227,7 +200,7 @@ def _raw_client(session: Session) -> Client:
     [
         {"amount": Decimal("200.01")},
         {"amount": Decimal("0.00")},
-        {"term_days": 15},
+        {"term_days": 151},
         {"term_days": 0},
         {"installments_count": 0},
         {"payment_frequency_days": 0},
@@ -263,7 +236,6 @@ def test_el_pago_debe_cuadrar_con_su_imputacion(
         json={
             "client_id": client_id,
             "amount": "100.00",
-            "rate_type": "TEA",
             "annual_rate": "40.00",
             "start_date": TODAY.isoformat(),
             "term_days": 14,

@@ -13,7 +13,6 @@ from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.enums import RateType
 from app.core.errors import BusinessRuleError
 from app.services import finance
 from tests.conftest import TODAY
@@ -25,7 +24,6 @@ def _terms(client_id: int, **overrides) -> dict:
     base = {
         "client_id": client_id,
         "amount": "140.00",
-        "rate_type": "TEA",
         "annual_rate": "40.00",
         "start_date": START.isoformat(),
         "term_days": 14,
@@ -40,7 +38,6 @@ def _terms(client_id: int, **overrides) -> dict:
 def _schedule(**overrides) -> finance.Schedule:
     params = {
         "amount": Decimal("140.00"),
-        "rate_type": RateType.TEA,
         "annual_rate": Decimal("40.00"),
         "start_date": START,
         "term_days": 14,
@@ -82,7 +79,7 @@ def test_monto_negativo_es_rechazado() -> None:
 
 def test_plazo_de_15_dias_es_rechazado() -> None:
     with pytest.raises(BusinessRuleError) as exc:
-        _schedule(term_days=15, installments_count=1, payment_frequency_days=15)
+        _schedule(term_days=151, installments_count=1, payment_frequency_days=151)
     assert exc.value.code == "TERM_ABOVE_MAX"
 
 
@@ -152,40 +149,24 @@ def test_monto_minimo_de_un_centimo() -> None:
     ],
 )
 def test_tea_a_periodica_para_7_y_14_dias(annual: str, days: int, expected: str) -> None:
-    assert finance.periodic_rate(RateType.TEA, Decimal(annual), days) == Decimal(expected)
+    assert finance.periodic_rate(Decimal(annual), days) == Decimal(expected)
 
 
-@pytest.mark.parametrize(
-    ("annual", "days", "expected"),
-    [
-        ("36.00", 7, "0.007000000"),
-        ("36.00", 14, "0.014000000"),
-        ("40.00", 7, "0.007777778"),
-    ],
-)
-def test_tna_a_periodica_es_proporcional(annual: str, days: int, expected: str) -> None:
-    assert finance.periodic_rate(RateType.TNA, Decimal(annual), days) == Decimal(expected)
+def test_la_tea_capitaliza() -> None:
+    """La TEA de 14 dias supera al doble de la de 7.
 
-
-def test_la_tea_capitaliza_y_la_tna_no() -> None:
-    """La TEA de 14 dias supera al doble de la de 7; la TNA es exactamente el doble.
-
-    i_14 = (1 + i_7)^2 - 1 = 2·i_7 + i_7^2, asi que el interes compuesto suma
-    ese termino cuadratico de mas. La TNA, al ser proporcional, no lo hace.
+    i_14 = (1 + i_7)^2 - 1 = 2·i_7 + i_7^2: el interes compuesto suma ese
+    termino cuadratico de mas.
     """
-    tea_7 = finance.periodic_rate(RateType.TEA, Decimal("40.00"), 7)
-    tea_14 = finance.periodic_rate(RateType.TEA, Decimal("40.00"), 14)
-    assert tea_14 > tea_7 * 2  # el termino cuadratico de la capitalizacion
-
-    tna_7 = finance.periodic_rate(RateType.TNA, Decimal("40.00"), 7)
-    tna_14 = finance.periodic_rate(RateType.TNA, Decimal("40.00"), 14)
-    assert tna_14 == tna_7 * 2  # proporcional exacto
+    tea_7 = finance.periodic_rate(Decimal("40.00"), 7)
+    tea_14 = finance.periodic_rate(Decimal("40.00"), 14)
+    assert tea_14 > tea_7 * 2
 
 
 def test_encadenar_dos_periodos_de_7_dias_equivale_al_de_14() -> None:
     """Coherencia interna: (1 + i_7)^2 - 1 debe dar i_14 salvo el redondeo a 9 dp."""
-    tea_7 = finance.periodic_rate(RateType.TEA, Decimal("40.00"), 7)
-    tea_14 = finance.periodic_rate(RateType.TEA, Decimal("40.00"), 14)
+    tea_7 = finance.periodic_rate(Decimal("40.00"), 7)
+    tea_14 = finance.periodic_rate(Decimal("40.00"), 14)
     chained = (Decimal(1) + tea_7) ** 2 - Decimal(1)
     assert abs(chained - tea_14) <= Decimal("0.000000010")
 
@@ -512,7 +493,7 @@ def test_pagar_solo_la_cuota_vencida_desbloquea_aunque_queden_cuotas_futuras(
     [
         ({"amount": "200.01"}, "AMOUNT_ABOVE_MAX"),
         ({"amount": "0.00"}, "VALIDATION_ERROR"),
-        ({"term_days": 15}, "TERM_ABOVE_MAX"),
+        ({"term_days": 151}, "TERM_ABOVE_MAX"),
         ({"installments_count": 0}, "VALIDATION_ERROR"),
         ({"installments_count": 3, "payment_frequency_days": 7}, "SCHEDULE_EXCEEDS_TERM"),
         ({"payment_frequency_days": 0}, "VALIDATION_ERROR"),

@@ -8,6 +8,7 @@ from app.core import clock
 from app.core.config import settings
 from app.core.enums import ClientCreditStatus, CreditStatus, InstallmentStatus
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
+from app.core.money import ZERO_MONEY, money
 from app.models import Client, Credit, Installment
 from app.repositories import clients as clients_repo
 from app.repositories import credits as credits_repo
@@ -32,10 +33,21 @@ BLOCKED_MESSAGE = (
 # ══════════════════════════════════════════════════════════════════════════
 
 
+def _assert_start_not_in_future(start: date) -> None:
+    """A fiado starts when the goods are handed over: it can't be dated ahead."""
+    today = clock.today()
+    if start > today:
+        raise BusinessRuleError(
+            "START_DATE_IN_FUTURE",
+            "La fecha de inicio no puede ser posterior a hoy.",
+            today=today.isoformat(),
+        )
+
+
 def simulate(payload: SimulationRequest) -> SimulationResponse:
+    _assert_start_not_in_future(payload.start_date)
     schedule = finance.build_schedule(
         amount=payload.amount,
-        rate_type=payload.rate_type,
         annual_rate=payload.annual_rate,
         start_date=payload.start_date,
         term_days=payload.term_days,
@@ -47,7 +59,6 @@ def simulate(payload: SimulationRequest) -> SimulationResponse:
     return SimulationResponse(
         amount=schedule.amount,
         financed_principal=schedule.financed_principal,
-        rate_type=schedule.rate_type,
         annual_rate=schedule.annual_rate,
         periodic_rate=schedule.periodic_rate,
         periodic_rate_percent=schedule.periodic_rate_percent,
@@ -55,7 +66,6 @@ def simulate(payload: SimulationRequest) -> SimulationResponse:
         total_interest=schedule.total_interest,
         total_payment=schedule.total_payment,
         final_balance=schedule.final_balance,
-        tcea=schedule.tcea,
         term_days=payload.term_days,
         installments_count=len(schedule.rows),
         payment_frequency_days=payload.payment_frequency_days,
@@ -103,7 +113,6 @@ def _recent_duplicate(client: Client, payload: CreditTerms) -> Credit | None:
             and credit.start_date == payload.start_date
             and credit.term_days == payload.term_days
             and credit.payment_frequency_days == payload.payment_frequency_days
-            and credit.rate_type == payload.rate_type
             and credit.annual_rate == payload.annual_rate
         )
         if same:
@@ -122,6 +131,7 @@ def create(session: Session, payload: CreditTerms, today: date | None = None) ->
         if client is None:
             raise NotFoundError("CLIENT_NOT_FOUND", "El cliente indicado no existe.")
         assert_client_can_borrow(client)
+        _assert_start_not_in_future(payload.start_date)
 
         if not getattr(payload, "allow_duplicate", False):
             twin = _recent_duplicate(client, payload)
@@ -139,7 +149,6 @@ def create(session: Session, payload: CreditTerms, today: date | None = None) ->
 
         schedule = finance.build_schedule(
             amount=payload.amount,
-            rate_type=payload.rate_type,
             annual_rate=payload.annual_rate,
             start_date=payload.start_date,
             term_days=payload.term_days,
@@ -154,7 +163,6 @@ def create(session: Session, payload: CreditTerms, today: date | None = None) ->
             amount=schedule.amount,
             start_date=payload.start_date,
             term_days=payload.term_days,
-            rate_type=payload.rate_type,
             annual_rate=schedule.annual_rate,
             periodic_rate=schedule.periodic_rate,
             # Partial grace adds an interest-only row, so we store the real
@@ -202,11 +210,14 @@ def _next_due_date(credit: Credit) -> date | None:
     return min((i.due_date for i in pending), default=None)
 
 
-def to_list_item(credit: Credit) -> CreditListItem:
+def to_list_item(credit: Credit, today: date | None = None) -> CreditListItem:
+    today = today or clock.today()
     return CreditListItem(
         **_credit_fields(credit),
         client_name=credit.client.full_name,
         next_due_date=_next_due_date(credit),
+        days_late=delinquency.credit_days_late(credit, today),
+        late_interest_due=delinquency.credit_late_interest_due(credit, today),
     )
 
 
@@ -217,7 +228,6 @@ def _credit_fields(credit: Credit) -> dict:
         "amount": credit.amount,
         "start_date": credit.start_date,
         "term_days": credit.term_days,
-        "rate_type": credit.rate_type,
         "annual_rate": credit.annual_rate,
         "periodic_rate": credit.periodic_rate,
         "installments_count": credit.installments_count,
@@ -233,6 +243,8 @@ def _credit_fields(credit: Credit) -> dict:
 
 
 def to_installment_read(installment: Installment, today: date) -> InstallmentRead:
+    outstanding = balances.outstanding_amount(installment)
+    late = delinquency.late_interest_due(installment, today)
     return InstallmentRead(
         id=installment.id,
         installment_number=installment.installment_number,
@@ -244,8 +256,10 @@ def to_installment_read(installment: Installment, today: date) -> InstallmentRea
         closing_balance=installment.closing_balance,
         status=installment.status,
         paid_amount=balances.paid_amount(installment),
-        outstanding_amount=balances.outstanding_amount(installment),
+        outstanding_amount=outstanding,
         days_late=delinquency.days_late(installment, today),
+        late_interest=late,
+        total_due=money(outstanding + late),
     )
 
 
@@ -266,14 +280,28 @@ def get_detail(session: Session, credit_id: int, today: date | None = None) -> C
         else credit.installments[0].installment_amount
     )
 
+    late_due = delinquency.credit_late_interest_due(credit, today)
+    overdue_amount = money(
+        sum(
+            (
+                balances.outstanding_amount(i)
+                for i in credit.installments
+                if delinquency.days_late(i, today) > 0
+            ),
+            ZERO_MONEY,
+        )
+    )
     return CreditDetail(
         **_credit_fields(credit),
         client_name=credit.client.full_name,
+        days_late=delinquency.credit_days_late(credit, today),
+        late_interest_due=late_due,
+        overdue_amount=overdue_amount,
+        total_due_today=money(overdue_amount + late_due),
         client_dni=credit.client.dni,
         client_credit_status=credit.client.credit_status,
         next_due_date=_next_due_date(credit),
         installment_amount=installment_amount,
-        tcea=finance.annualize(credit.periodic_rate, credit.payment_frequency_days),
         late_monthly_rate_percent=settings.late_monthly_rate * 100,
         installments=[to_installment_read(i, today) for i in credit.installments],
     )
@@ -290,4 +318,4 @@ def list_credits(
     delinquency.sync(session, today)
     session.commit()
     rows = credits_repo.list_all(session, client_id=client_id, status=status)
-    return [to_list_item(credit) for credit in rows]
+    return [to_list_item(credit, today) for credit in rows]

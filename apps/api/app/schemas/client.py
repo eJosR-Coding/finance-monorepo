@@ -1,6 +1,7 @@
 """Client schemas."""
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
@@ -21,6 +22,16 @@ def _clean_phone(value: str | None) -> str | None:
     digits = cleaned.replace(" ", "").replace("-", "")
     if not digits.isdigit() or len(digits) != 9:
         raise ValueError("El telefono debe tener 9 digitos.")
+    return cleaned
+
+
+def _clean_name(value: str) -> str:
+    """Names and surnames: letters (with accents), spaces, apostrophes and hyphens."""
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        raise ValueError("Este campo es obligatorio.")
+    if not all(ch.isalpha() or ch in " '-" for ch in cleaned):
+        raise ValueError("Solo se permiten letras.")
     return cleaned
 
 
@@ -51,10 +62,7 @@ class ClientCreate(BaseModel):
     @field_validator("first_name", "last_name")
     @classmethod
     def strip_text(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("Este campo es obligatorio.")
-        return cleaned
+        return _clean_name(value)
 
     @field_validator("phone")
     @classmethod
@@ -78,6 +86,11 @@ class ClientUpdate(BaseModel):
     phone: str | None = Field(default=None, max_length=15)
     address: str | None = Field(default=None, max_length=255)
     credit_status: ClientCreditStatus | None = None
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def names_letters(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_name(value)
 
     @field_validator("phone")
     @classmethod
@@ -119,6 +132,7 @@ class ClientListItem(ClientRead):
 
     active_credits: int = 0
     outstanding_balance: Money
+    late_interest_due: Money = Decimal("0.00")  # mora owed across all credits, today
     last_movement_at: datetime | None = None
 
 

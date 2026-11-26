@@ -42,6 +42,7 @@ class DashboardResponse(BaseModel):
     blocked_clients: int
     overdue_installments: int
     overdue_balance: Money
+    late_interest_total: Money  # mora owed today across every overdue installment
     week_expected_total: Money
     week_expected_count: int
     upcoming_installments: list[UpcomingInstallment]
@@ -66,6 +67,7 @@ class OverdueResponse(BaseModel):
     blocked_clients: int
     overdue_balance: Money
     overdue_installments: int
+    late_interest_total: Money
     rows: list[OverdueRow]
 
 

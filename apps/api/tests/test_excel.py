@@ -54,7 +54,6 @@ def recalculated(tmp_path_factory: pytest.TempPathFactory):
 def _engine(case: AcademicCase):
     return build_schedule(
         amount=case.amount,
-        rate_type=case.rate_type,
         annual_rate=case.annual_rate,
         start_date=case.start_date,
         term_days=case.term_days,

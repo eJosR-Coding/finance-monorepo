@@ -36,7 +36,6 @@ GENERATED_NOTE = (
 def run_case(case: AcademicCase) -> Schedule:
     return build_schedule(
         amount=case.amount,
-        rate_type=case.rate_type,
         annual_rate=case.annual_rate,
         start_date=case.start_date,
         term_days=case.term_days,
@@ -62,8 +61,7 @@ def schedule_section(case: AcademicCase, schedule: Schedule) -> str:
     lines.append("| Variable | Valor |")
     lines.append("| --- | --- |")
     lines.append(f"| Capital (P) | {money(case.amount)} |")
-    lines.append(f"| Tipo de tasa | {case.rate_type.value} |")
-    lines.append(f"| Tasa anual | {case.annual_rate} % |")
+    lines.append(f"| TEA | {case.annual_rate} % |")
     lines.append(f"| Fecha de inicio | {case.start_date.strftime('%d/%m/%Y')} |")
     lines.append(f"| Plazo | {case.term_days} dias |")
     lines.append(f"| Numero de cuotas (n) | {case.installments_count} |")
@@ -117,7 +115,6 @@ def schedule_section(case: AcademicCase, schedule: Schedule) -> str:
     lines.append(f"| Cuota constante | {money(schedule.installment_amount)} |")
     lines.append(f"| Interes total | {money(schedule.total_interest)} |")
     lines.append(f"| Total a pagar | {money(schedule.total_payment)} |")
-    lines.append(f"| TCEA | {schedule.tcea} % |")
     lines.append(f"| **Saldo final** | **{money(schedule.final_balance)}** |\n")
 
     if schedule.rows[-1].installment_amount != schedule.installment_amount:
@@ -250,7 +247,6 @@ curl -s -X POST http://localhost:8000/api/credits/simulate \\
   -d '{
     "client_id": 1,
     "amount": "140.00",
-    "rate_type": "TEA",
     "annual_rate": "40.00",
     "start_date": "2026-09-12",
     "term_days": 14,
@@ -453,7 +449,6 @@ def write_erd() -> None:
     lines.append("| Entidad | Campo | Valores |")
     lines.append("| --- | --- | --- |")
     lines.append("| CLIENT | credit_status | `enabled`, `blocked` |")
-    lines.append("| CREDIT | rate_type | `TNA`, `TEA` |")
     lines.append("| CREDIT | grace_type | `none`, `partial`, `total` |")
     lines.append("| CREDIT | status | `active`, `paid`, `overdue` |")
     lines.append("| INSTALLMENT | status | `pending`, `paid`, `overdue` |")

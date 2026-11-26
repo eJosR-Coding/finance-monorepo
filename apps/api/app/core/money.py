@@ -44,3 +44,9 @@ def percent_to_decimal(value: Decimal | int | str) -> Decimal:
 def decimal_to_percent(value: Decimal | int | str) -> Decimal:
     """0.0065644 -> 0.65644 (%)."""
     return Decimal(value) * Decimal(100)
+
+
+def decimal_places(value: Decimal | int | str) -> int:
+    """How many decimals the caller actually typed: 10.5 -> 1, 10.505 -> 3, 10 -> 0."""
+    exponent = Decimal(value).normalize().as_tuple().exponent
+    return max(-exponent, 0) if isinstance(exponent, int) else 0

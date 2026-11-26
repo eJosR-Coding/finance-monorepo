@@ -50,7 +50,8 @@ class Settings(BaseSettings):
     currency: str = "PEN"
     currency_symbol: str = "S/"
     max_credit_amount: Decimal = Decimal("200.00")
-    max_term_days: int = 14
+    # 5 commercial months of 30 days.
+    max_term_days: int = 150
     min_term_days: int = 1
     days_per_year: int = 360  # academic financial year
     money_decimals: int = 2

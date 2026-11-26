@@ -6,7 +6,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.core.config import settings
-from app.core.enums import CreditStatus, GraceType, InstallmentStatus, RateType
+from app.core.enums import CreditStatus, GraceType, InstallmentStatus
 from app.schemas.common import Money, Percent, Rate, RatePercent
 
 
@@ -15,9 +15,8 @@ class CreditTerms(BaseModel):
 
     client_id: int = Field(examples=[1])
     amount: Decimal = Field(gt=0, examples=["140.00"])
-    rate_type: RateType = Field(default=RateType.TEA)
     annual_rate: Decimal = Field(
-        ge=0, examples=["40.00"], description="En porcentaje: 40.00 = 40 %"
+        ge=0, examples=["40.00"], description="TEA en porcentaje: 40.00 = 40 %"
     )
     start_date: date = Field(examples=["2026-09-12"])
     term_days: int = Field(ge=1, examples=[14])
@@ -60,7 +59,6 @@ class SimulationResponse(BaseModel):
 
     amount: Money
     financed_principal: Money
-    rate_type: RateType
     annual_rate: Percent
     periodic_rate: Rate
     periodic_rate_percent: RatePercent
@@ -68,7 +66,6 @@ class SimulationResponse(BaseModel):
     total_interest: Money
     total_payment: Money
     final_balance: Money
-    tcea: Percent
     term_days: int
     installments_count: int
     payment_frequency_days: int
@@ -96,6 +93,8 @@ class InstallmentRead(BaseModel):
     paid_amount: Money = Decimal("0.00")
     outstanding_amount: Money = Decimal("0.00")
     days_late: int = 0
+    late_interest: Money = Decimal("0.00")  # mora accrued and still unpaid, as of today
+    total_due: Money = Decimal("0.00")  # outstanding + late interest: what clears it today
 
 
 class CreditRead(BaseModel):
@@ -106,7 +105,6 @@ class CreditRead(BaseModel):
     amount: Money
     start_date: date
     term_days: int
-    rate_type: RateType
     annual_rate: Percent
     periodic_rate: Rate
     installments_count: int
@@ -133,14 +131,17 @@ class CreditRead(BaseModel):
 class CreditListItem(CreditRead):
     client_name: str
     next_due_date: date | None = None
+    days_late: int = 0  # of the oldest overdue installment
+    late_interest_due: Money = Decimal("0.00")
 
 
 class CreditDetail(CreditListItem):
     client_dni: str
     client_credit_status: str
     installment_amount: Money
-    tcea: Percent
     late_monthly_rate_percent: Percent
+    overdue_amount: Money  # unpaid installments already past due
+    total_due_today: Money  # overdue_amount + late_interest_due
     installments: list[InstallmentRead]
 
 

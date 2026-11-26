@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.core.enums import GraceType, RateType
+from app.core.enums import GraceType
 from app.core.errors import BusinessRuleError
 from app.services import finance
 from scripts.academic_cases import ACADEMIC_CASES, AcademicCase
@@ -20,7 +20,6 @@ START = date(2026, 9, 12)
 def _schedule(case: AcademicCase) -> finance.Schedule:
     return finance.build_schedule(
         amount=case.amount,
-        rate_type=case.rate_type,
         annual_rate=case.annual_rate,
         start_date=case.start_date,
         term_days=case.term_days,
@@ -72,31 +71,28 @@ def test_caso_academico_amortizacion_suma_el_capital(case: AcademicCase) -> None
 
 def test_tea_a_tasa_periodica_usa_base_360() -> None:
     """TEA 40 % over 7 days: (1 + 0.40)^(7/360) - 1 = 0.006563965."""
-    assert finance.periodic_rate(RateType.TEA, Decimal("40.00"), 7) == Decimal("0.006563965")
-
-
-def test_tna_es_proporcional_no_capitaliza() -> None:
-    """TNA 36 % over 30 days: 0.36 * 30/360 = exactly 0.03."""
-    assert finance.periodic_rate(RateType.TNA, Decimal("36.00"), 30) == Decimal("0.030000000")
+    assert finance.periodic_rate(Decimal("40.00"), 7) == Decimal("0.006563965")
 
 
 def test_tasa_periodica_tiene_al_menos_7_decimales_en_porcentaje() -> None:
-    percent = finance.periodic_rate(RateType.TEA, Decimal("40.00"), 7) * 100
+    percent = finance.periodic_rate(Decimal("40.00"), 7) * 100
     assert -percent.as_tuple().exponent >= 7
 
 
 def test_tasa_anual_negativa_es_rechazada() -> None:
     with pytest.raises(BusinessRuleError) as exc:
-        finance.periodic_rate(RateType.TEA, Decimal("-1.00"), 7)
+        finance.periodic_rate(Decimal("-1.00"), 7)
     assert exc.value.code == "RATE_NEGATIVE"
 
 
-def test_tcea_equivale_a_la_tea_cuando_no_hay_comisiones() -> None:
+def test_el_cronograma_no_expone_tcea_ni_tipo_de_tasa() -> None:
+    """Solo se trabaja con TEA y no se reporta TCEA."""
     schedule = finance.build_schedule(
-        amount=Decimal("140.00"), rate_type=RateType.TEA, annual_rate=Decimal("40.00"),
+        amount=Decimal("140.00"), annual_rate=Decimal("40.00"),
         start_date=START, term_days=14, installments_count=2, payment_frequency_days=7,
     )
-    assert schedule.tcea == Decimal("40.00")
+    assert not hasattr(schedule, "tcea")
+    assert not hasattr(schedule, "rate_type")
 
 
 # ── Zero rate ──────────────────────────────────────────────────────────────
@@ -104,7 +100,7 @@ def test_tcea_equivale_a_la_tea_cuando_no_hay_comisiones() -> None:
 
 def test_tasa_cero_reparte_el_capital_en_partes_iguales() -> None:
     schedule = finance.build_schedule(
-        amount=Decimal("150.00"), rate_type=RateType.TEA, annual_rate=Decimal("0.00"),
+        amount=Decimal("150.00"), annual_rate=Decimal("0.00"),
         start_date=START, term_days=14, installments_count=3, payment_frequency_days=4,
     )
     assert schedule.periodic_rate == Decimal("0.000000000")
@@ -127,7 +123,7 @@ def test_el_saldo_final_siempre_cierra_en_cero(
 ) -> None:
     """The last installment absorbs the rounding residue, no matter the inputs."""
     schedule = finance.build_schedule(
-        amount=Decimal(amount), rate_type=RateType.TEA, annual_rate=Decimal(annual_rate),
+        amount=Decimal(amount), annual_rate=Decimal(annual_rate),
         start_date=START, term_days=14, installments_count=installments,
         payment_frequency_days=14 // installments,
     )
@@ -142,7 +138,7 @@ def test_el_saldo_final_siempre_cierra_en_cero(
 def test_monto_mayor_al_maximo_es_rechazado() -> None:
     with pytest.raises(BusinessRuleError) as exc:
         finance.build_schedule(
-            amount=Decimal("200.01"), rate_type=RateType.TEA, annual_rate=Decimal("40.00"),
+            amount=Decimal("200.01"), annual_rate=Decimal("40.00"),
             start_date=START, term_days=14, installments_count=2, payment_frequency_days=7,
         )
     assert exc.value.code == "AMOUNT_ABOVE_MAX"
@@ -152,7 +148,7 @@ def test_monto_mayor_al_maximo_es_rechazado() -> None:
 def test_monto_cero_o_negativo_es_rechazado() -> None:
     with pytest.raises(BusinessRuleError) as exc:
         finance.build_schedule(
-            amount=Decimal("0.00"), rate_type=RateType.TEA, annual_rate=Decimal("40.00"),
+            amount=Decimal("0.00"), annual_rate=Decimal("40.00"),
             start_date=START, term_days=14, installments_count=1, payment_frequency_days=7,
         )
     assert exc.value.code == "AMOUNT_NOT_POSITIVE"
@@ -161,18 +157,18 @@ def test_monto_cero_o_negativo_es_rechazado() -> None:
 def test_plazo_mayor_al_maximo_es_rechazado() -> None:
     with pytest.raises(BusinessRuleError) as exc:
         finance.build_schedule(
-            amount=Decimal("100.00"), rate_type=RateType.TEA, annual_rate=Decimal("40.00"),
-            start_date=START, term_days=15, installments_count=2, payment_frequency_days=7,
+            amount=Decimal("100.00"), annual_rate=Decimal("40.00"),
+            start_date=START, term_days=151, installments_count=2, payment_frequency_days=7,
         )
     assert exc.value.code == "TERM_ABOVE_MAX"
-    assert "14" in exc.value.message
+    assert "150" in exc.value.message
 
 
 def test_el_cronograma_no_puede_pasarse_del_plazo_pactado() -> None:
     """3 installments every 7 days = 21 days, but the term is 14."""
     with pytest.raises(BusinessRuleError) as exc:
         finance.build_schedule(
-            amount=Decimal("100.00"), rate_type=RateType.TEA, annual_rate=Decimal("40.00"),
+            amount=Decimal("100.00"), annual_rate=Decimal("40.00"),
             start_date=START, term_days=14, installments_count=3, payment_frequency_days=7,
         )
     assert exc.value.code == "SCHEDULE_EXCEEDS_TERM"
@@ -181,7 +177,7 @@ def test_el_cronograma_no_puede_pasarse_del_plazo_pactado() -> None:
 def test_numero_de_cuotas_invalido_es_rechazado() -> None:
     with pytest.raises(BusinessRuleError) as exc:
         finance.build_schedule(
-            amount=Decimal("100.00"), rate_type=RateType.TEA, annual_rate=Decimal("40.00"),
+            amount=Decimal("100.00"), annual_rate=Decimal("40.00"),
             start_date=START, term_days=14, installments_count=0, payment_frequency_days=7,
         )
     assert exc.value.code == "INSTALLMENTS_INVALID"
@@ -192,7 +188,7 @@ def test_numero_de_cuotas_invalido_es_rechazado() -> None:
 
 def test_las_fechas_de_vencimiento_siguen_la_frecuencia() -> None:
     schedule = finance.build_schedule(
-        amount=Decimal("140.00"), rate_type=RateType.TEA, annual_rate=Decimal("40.00"),
+        amount=Decimal("140.00"), annual_rate=Decimal("40.00"),
         start_date=date(2026, 9, 12), term_days=14,
         installments_count=2, payment_frequency_days=7,
     )
@@ -204,7 +200,7 @@ def test_las_fechas_de_vencimiento_siguen_la_frecuencia() -> None:
 
 def test_gracia_parcial_agrega_una_cuota_de_solo_interes() -> None:
     schedule = finance.build_schedule(
-        amount=Decimal("140.00"), rate_type=RateType.TEA, annual_rate=Decimal("40.00"),
+        amount=Decimal("140.00"), annual_rate=Decimal("40.00"),
         start_date=START, term_days=14, installments_count=1, payment_frequency_days=7,
         grace_type=GraceType.partial, grace_days=7,
     )
@@ -218,7 +214,7 @@ def test_gracia_parcial_agrega_una_cuota_de_solo_interes() -> None:
 
 def test_gracia_total_capitaliza_el_interes_al_principal() -> None:
     schedule = finance.build_schedule(
-        amount=Decimal("140.00"), rate_type=RateType.TEA, annual_rate=Decimal("40.00"),
+        amount=Decimal("140.00"), annual_rate=Decimal("40.00"),
         start_date=START, term_days=14, installments_count=1, payment_frequency_days=7,
         grace_type=GraceType.total, grace_days=7,
     )
@@ -230,7 +226,7 @@ def test_gracia_total_capitaliza_el_interes_al_principal() -> None:
 def test_gracia_incoherente_es_rechazada() -> None:
     with pytest.raises(BusinessRuleError) as exc:
         finance.build_schedule(
-            amount=Decimal("140.00"), rate_type=RateType.TEA, annual_rate=Decimal("40.00"),
+            amount=Decimal("140.00"), annual_rate=Decimal("40.00"),
             start_date=START, term_days=14, installments_count=2, payment_frequency_days=7,
             grace_type=GraceType.none, grace_days=3,
         )

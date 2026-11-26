@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core import clock  # noqa: E402
-from app.core.enums import PaymentMethod, RateType  # noqa: E402
+from app.core.enums import PaymentMethod  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.database import Base, SessionLocal, create_all, engine  # noqa: E402
 from app.models import Client, Credit, User  # noqa: E402
@@ -87,7 +87,6 @@ def grant(
         CreditTerms(
             client_id=client.id,
             amount=Decimal(amount),
-            rate_type=RateType.TEA,
             annual_rate=Decimal(annual_rate),
             start_date=TODAY - timedelta(days=starts_days_ago),
             term_days=term_days,

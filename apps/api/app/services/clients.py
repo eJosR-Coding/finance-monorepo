@@ -62,6 +62,15 @@ def to_list_item(client: Client) -> ClientListItem:
         updated_at=client.updated_at,
         active_credits=_active_credits(client),
         outstanding_balance=_outstanding(client),
+        late_interest_due=money(
+            sum(
+                (
+                    delinquency.credit_late_interest_due(credit, clock.today())
+                    for credit in client.credits
+                ),
+                ZERO_MONEY,
+            )
+        ),
         last_movement_at=_last_movement(client),
     )
 

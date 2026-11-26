@@ -16,7 +16,7 @@ from app.core import clock
 from app.core.config import settings
 from app.core.enums import PaymentMethod
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
-from app.core.money import ZERO_MONEY, money
+from app.core.money import ZERO_MONEY, decimal_places, money
 from app.models import Credit, Installment, Payment
 from app.repositories import credits as credits_repo
 from app.repositories import payments as payments_repo
@@ -28,7 +28,7 @@ from app.schemas.payment import (
     PaymentRead,
     PaymentResult,
 )
-from app.services import balances, delinquency, finance
+from app.services import balances, delinquency
 
 
 @dataclass
@@ -45,13 +45,30 @@ class _Slice:
         return money(self.late_interest + self.interest + self.principal)
 
 
+def _validate_input(credit: Credit, amount: Decimal, payment_date: date, today: date) -> None:
+    """Same checks for the preview and the real thing."""
+    if amount <= ZERO_MONEY:
+        raise BusinessRuleError("PAYMENT_NOT_POSITIVE", "El monto del pago debe ser mayor a 0.")
+    if decimal_places(amount) > 2:
+        raise BusinessRuleError(
+            "AMOUNT_DECIMALS", "El monto admite como maximo 2 decimales (centimos)."
+        )
+    if payment_date > today:
+        raise BusinessRuleError(
+            "PAYMENT_DATE_IN_FUTURE",
+            "La fecha del pago no puede ser posterior a hoy.",
+            today=today.isoformat(),
+        )
+    if payment_date < credit.start_date:
+        raise BusinessRuleError(
+            "PAYMENT_BEFORE_CREDIT",
+            "La fecha del pago no puede ser anterior a la fecha del credito.",
+        )
+
+
 def _late_interest_due(installment: Installment, payment_date: date) -> Decimal:
     """Late interest still owed on an installment, net of what was already charged."""
-    outstanding = balances.outstanding_amount(installment)
-    days = delinquency.days_late(installment, payment_date)
-    accrued = finance.late_interest(outstanding, days)
-    already_charged = balances.late_interest_paid(installment)
-    return max(money(accrued - already_charged), ZERO_MONEY)
+    return delinquency.late_interest_due(installment, payment_date)
 
 
 def _recent_duplicate(
@@ -172,6 +189,7 @@ def preview(
         raise NotFoundError("CREDIT_NOT_FOUND", "El credito indicado no existe.")
 
     payment_date = payload.payment_date or today
+    _validate_input(credit, payload.amount_received, payment_date, today)
     targets = _targets(credit, payload.installment_id)
     if not targets:
         raise ConflictError("CREDIT_ALREADY_PAID", "Este credito ya esta cancelado.")
@@ -226,16 +244,9 @@ def register(
         if credit is None:
             raise NotFoundError("CREDIT_NOT_FOUND", "El credito indicado no existe.")
 
-        amount = money(payload.amount_received)
-        if amount <= ZERO_MONEY:
-            raise BusinessRuleError("PAYMENT_NOT_POSITIVE", "El monto del pago debe ser mayor a 0.")
-
         payment_date = payload.payment_date or today
-        if payment_date < credit.start_date:
-            raise BusinessRuleError(
-                "PAYMENT_BEFORE_CREDIT",
-                "La fecha del pago no puede ser anterior a la fecha del credito.",
-            )
+        _validate_input(credit, payload.amount_received, payment_date, today)
+        amount = money(payload.amount_received)
 
         targets = _targets(credit, payload.installment_id)
         if not targets:

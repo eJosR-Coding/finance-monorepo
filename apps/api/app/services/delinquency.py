@@ -6,15 +6,16 @@ is simpler and lowkey more honest than a cron job.
 """
 
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core import clock
 from app.core.enums import ClientCreditStatus, CreditStatus, InstallmentStatus
-from app.core.money import ZERO_MONEY
+from app.core.money import ZERO_MONEY, money
 from app.models import Client, Credit, Installment
-from app.services import balances
+from app.services import balances, finance
 
 
 def days_late(installment: Installment, today: date) -> int:
@@ -22,6 +23,28 @@ def days_late(installment: Installment, today: date) -> int:
     if balances.is_settled(installment):
         return 0
     return max((today - installment.due_date).days, 0)
+
+
+def late_interest_due(installment: Installment, on: date) -> Decimal:
+    """Late interest (mora) still owed on an installment at date `on`.
+
+    Accrued on the unpaid installment amount for the days late, net of the mora
+    already collected. This is the single source for the payment allocation and
+    for every screen that shows mora.
+    """
+    outstanding = balances.outstanding_amount(installment)
+    accrued = finance.late_interest(outstanding, days_late(installment, on))
+    already_charged = balances.late_interest_paid(installment)
+    return max(money(accrued - already_charged), ZERO_MONEY)
+
+
+def credit_late_interest_due(credit: Credit, on: date) -> Decimal:
+    return money(sum((late_interest_due(i, on) for i in credit.installments), ZERO_MONEY))
+
+
+def credit_days_late(credit: Credit, on: date) -> int:
+    """Days late of the oldest unpaid installment (0 when the credit is current)."""
+    return max((days_late(i, on) for i in credit.installments), default=0)
 
 
 def sync(session: Session, today: date | None = None) -> None:

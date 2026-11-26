@@ -12,7 +12,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.enums import ClientCreditStatus, CreditStatus, InstallmentStatus, RateType
+from app.core.enums import ClientCreditStatus, CreditStatus, InstallmentStatus
 from app.models import Client, Credit
 from app.schemas.client import ClientCreate
 from app.schemas.credit import CreditTerms
@@ -44,7 +44,6 @@ def _credit(session: Session, client: Client, *, starts_days_ago: int, amount: s
         CreditTerms(
             client_id=client.id,
             amount=Decimal(amount),
-            rate_type=RateType.TEA,
             annual_rate=Decimal("40.00"),
             start_date=TODAY - timedelta(days=starts_days_ago),
             term_days=14,

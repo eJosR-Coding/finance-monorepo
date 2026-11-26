@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core import clock
 from app.core.config import settings
-from app.core.enums import CreditStatus, GraceType, RateType
+from app.core.enums import CreditStatus, GraceType
 from app.core.types import MoneyColumn, PercentColumn, RateColumn
 from app.database import Base
 
@@ -48,10 +48,7 @@ class Credit(Base):
     start_date: Mapped[date] = mapped_column(Date)
     term_days: Mapped[int] = mapped_column(Integer)
 
-    rate_type: Mapped[RateType] = mapped_column(
-        SAEnum(RateType, native_enum=False, validate_strings=True, length=10)
-    )
-    annual_rate: Mapped[Decimal] = mapped_column(PercentColumn)  # en %, ej. 40.00
+    annual_rate: Mapped[Decimal] = mapped_column(PercentColumn)  # TEA en %, ej. 40.00
     periodic_rate: Mapped[Decimal] = mapped_column(RateColumn)  # decimal, 7 dp
 
     installments_count: Mapped[int] = mapped_column(Integer)
