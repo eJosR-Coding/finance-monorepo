@@ -15,26 +15,28 @@ flowchart TD
     revision -- No --> habilita[Cliente vuelve a estado habilitado]
     habilita --> ingresar
 
-    habilitado -- Si --> ingresar[Ingresar condiciones del credito<br/>monto, fecha, plazo, cuotas, frecuencia, TEA, gracia]
-    ingresar --> validar{"¿Monto ≤ S/ 200.00<br/>y plazo ≤ 150 dias<br/>y TEA ≤ tope legal<br/>y cronograma dentro del plazo?"}
+    habilitado -- Si --> ingresar[Ingresar condiciones del credito<br/>monto, fecha, plazo, periodos, TEA, plan de gracia T/P]
+    ingresar --> validar{"¿Monto ≤ S/ 200.00<br/>y plazo ≤ 150 dias<br/>y 15 % ≤ TEA ≤ 35 %<br/>y cronograma dentro del plazo?"}
 
     validar -- No --> errorLimites[/"Mensaje con el limite incumplido"/]
     errorLimites --> ingresar
 
-    validar -- Si --> convertir["Convertir la TEA a tasa del periodo<br/>i_d = (1 + TEA)^(d/360) - 1"]
-    convertir --> gracia{¿Periodo de gracia?}
+    validar -- Si --> convertir["Convertir la TEA a tasa semanal<br/>i = (1 + TEA)^(7/360) - 1 (9 decimales)"]
+    convertir --> periodo[Para cada periodo k = 1..n]
+    periodo --> gracia{¿Gracia del periodo k?}
 
-    gracia -- Parcial --> graciaParcial[Cuota extra de solo interes<br/>el capital no se toca]
-    gracia -- Total --> graciaTotal[El interes se capitaliza al principal]
-    gracia -- Sin gracia --> frances
+    gracia -- "T (total)" --> graciaTotal["I = saldo × i · cuota = 0<br/>saldo = saldo + I (se capitaliza)"]
+    gracia -- "P (parcial)" --> graciaParcial["I = saldo × i · cuota = I<br/>el saldo no cambia"]
+    gracia -- "S (sin gracia)" --> frances
 
-    graciaParcial --> frances
-    graciaTotal --> frances
+    graciaTotal --> siguiente
+    graciaParcial --> siguiente
 
-    frances["Calcular cuota por metodo frances<br/>C = P · i(1+i)^n / ((1+i)^n − 1)"]
-    frances --> cronograma[Generar cronograma<br/>I_t = saldo × i · A_t = C − I_t · S_t = saldo − A_t]
-    cronograma --> ajuste[Ajustar la ultima cuota<br/>para que el saldo cierre en S/ 0.00]
-    ajuste --> mostrar[Mostrar simulacion:<br/>tasa periodica, cuota, interes total, total a pagar]
+    frances["Primer periodo S: C = saldo · i(1+i)^m / ((1+i)^m − 1)<br/>m = periodos sin gracia · C con 7 decimales"]
+    frances --> fila["I = saldo × i · A = C − I · saldo = saldo − A<br/>ultimo periodo: A = saldo, I = C − saldo"]
+    fila --> siguiente{¿Quedan periodos?}
+    siguiente -- Si --> periodo
+    siguiente -- No --> mostrar[Mostrar simulacion y resumen financiero:<br/>tasa semanal, cuota constante, interes total, total a pagar]
 
     mostrar --> confirmar{¿Confirmar credito?}
     confirmar -- No --> ingresar

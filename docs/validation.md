@@ -2,7 +2,7 @@
 > Documento generado automaticamente por `apps/api/scripts/generate_docs.py`.
 > No lo edites a mano: su contenido se lee del sistema real.
 
-Generado el 26/11/2026.
+Generado el 28/11/2026.
 
 ## 1. Como obtener cada evidencia
 
@@ -29,14 +29,13 @@ curl -s -X POST http://localhost:8000/api/credits/simulate \
   -H 'Content-Type: application/json' \
   -d '{
     "client_id": 1,
-    "amount": "140.00",
-    "annual_rate": "40.00",
+    "amount": "150.00",
+    "annual_rate": "30.00",
     "start_date": "2026-09-12",
-    "term_days": 14,
-    "installments_count": 2,
+    "term_days": 28,
+    "installments_count": 4,
     "payment_frequency_days": 7,
-    "grace_type": "none",
-    "grace_days": 0
+    "grace_plan": ["total", "partial"]
   }' | jq
 ```
 
@@ -44,10 +43,10 @@ curl -s -X POST http://localhost:8000/api/credits/simulate \
 
 ```
 $ uv run pytest -q
-279 passed, 8 skipped, 2 warnings in 72.83s (0:01:12)
+283 passed, 11 skipped, 2 warnings in 76.88s (0:01:16)
 ```
 
-Los tests cubren la conversion de tasas, el metodo frances, la tasa cero, los limites de monto y plazo, los periodos de gracia, el interes moratorio, el bloqueo de clientes morosos y el flujo completo de la demo por HTTP.
+Los tests cubren la conversion de la TEA (15 % a 35 %), el metodo frances con cuota constante a 7 decimales, el plan de gracia por periodos (total y parcial), los limites de monto y plazo, el interes moratorio (TEA 60 %), el cobro en centimos, el bloqueo de clientes morosos y el flujo completo de la demo por HTTP.
 
 ## 3. Capturas de la aplicacion
 
@@ -58,10 +57,10 @@ en el 5173) con la base cargada por `scripts/seed.py`.
 
 ![Simulador de credito](evidence/04-simulador-cronograma.png)
 
-Credito de S/ 140.00 a TEA 40 %, 14 dias, 2 cuotas cada 7 dias. La tasa
-periodica es 0.6563965 %, la cuota S/ 70.69, el interes total S/ 1.38, el total
-a pagar S/ 141.38 y el **saldo final S/ 0.00**. Los mismos numeros que devuelve
-`POST /api/credits/simulate` y que verifican los tests.
+El simulador muestra la tasa semanal con 7 decimales, la cuota constante, el
+plan de gracia de cada periodo (T, P o S) y el cronograma completo, que cierra
+en **saldo final 0**. Los mismos numeros que devuelve `POST /api/credits/simulate`
+y que verifican los tests.
 
 ### Dashboard
 
@@ -82,21 +81,24 @@ a pagar S/ 141.38 y el **saldo final S/ 0.00**. Los mismos numeros que devuelve
 ## 4. Contraste contra Excel
 
 El archivo [prestameami-cronogramas.xlsx](evidence/prestameami-cronogramas.xlsx)
-reconstruye los dos casos **con formulas vivas de Excel**, no con numeros
+reconstruye los tres casos **con formulas vivas de Excel**, no con numeros
 pegados. Cada hoja trae abajo una tabla que resta lo que calcula Excel menos lo
-que devuelve el sistema; la columna Diferencia debe dar 0.00 en todas las filas.
+que devuelve el sistema; la columna Diferencia debe dar 0 en todas las filas.
 
 | Concepto | Formula en la hoja |
 | --- | --- |
-| Tasa periodica | `=REDONDEAR((1+TEA)^(dias/360)-1; 9)` |
-| Cuota | `=REDONDEAR(PAGO(i; n; -P); 2)` |
-| Interes del periodo | `=REDONDEAR(saldo_anterior * i; 2)` |
-| Amortizacion | `=REDONDEAR(cuota - interes; 2)` |
-| Saldo | `=REDONDEAR(saldo_anterior - amortizacion; 2)` |
-| Ultima cuota | amortiza todo el saldo restante, para cerrar en 0.00 |
+| Tasa semanal | `=REDONDEAR((1+TEA)^(7/360)-1; 9)` |
+| Cuota constante | `=REDONDEAR(PAGO(i; n - gracia; -saldo despues de la gracia); 7)` |
+| Interes del periodo | `=REDONDEAR(saldo_anterior * i; 7)` |
+| Gracia total (T) | cuota 0, saldo = saldo_anterior + interes |
+| Gracia parcial (P) | cuota = interes, el saldo no cambia |
+| Amortizacion (S) | `=REDONDEAR(cuota - interes; 7)` |
+| Saldo | `=REDONDEAR(saldo_anterior - amortizacion; 7)` |
+| Ultimo periodo | amortiza todo el saldo; interes = cuota - saldo (la cuota no cambia) |
 
-La hoja **Simulador libre** permite cambiar capital, TEA, numero de cuotas y
-frecuencia, y recalcula el cronograma completo dentro de Excel.
+La hoja **Simulador libre** permite cambiar capital, TEA, numero de periodos y
+el plan de gracia (T / P / S por periodo), y recalcula el cronograma completo
+dentro de Excel.
 
 Esta equivalencia no se afirma de palabra: `tests/test_excel.py` regenera el
 libro, se lo entrega a LibreOffice para que **recalcule de verdad** todas las
@@ -113,37 +115,59 @@ cd apps/api && uv run python scripts/generate_excel.py
 
 La columna **Esperado** son los valores calculados a mano con las formulas del enunciado (definidos en `apps/api/scripts/academic_cases.py`). La columna **Sistema** es lo que devuelve el motor al ejecutarse ahora mismo.
 
-### Caso 1 — S/ 200.00, TEA 60 %, 14 dias, 2 cuotas cada 7 dias
+### Caso 1 — S/ 200.00, TEA 35 %, 14 dias, 2 cuotas semanales
 
 | Variable | Esperado | Sistema | Diferencia | Resultado |
 | --- | ---: | ---: | ---: | :---: |
-| Tasa efectiva por periodo (%) | 0.9180847 | 0.9180847 | +0.0000000 | OK |
-| Cuota constante | 101.38 | 101.38 | +0.00 | OK |
-| Interes total | 2.76 | 2.76 | +0.00 | OK |
-| Total a pagar | 202.76 | 202.76 | +0.00 | OK |
-| Saldo final | 0.00 | 0.00 | +0.00 | OK |
-| Cuota 1 — interes | 1.84 | 1.84 | +0.00 | OK |
-| Cuota 1 — amortizacion | 99.54 | 99.54 | +0.00 | OK |
-| Cuota 1 — saldo final | 100.46 | 100.46 | +0.00 | OK |
-| Cuota 2 — interes | 0.92 | 0.92 | +0.00 | OK |
-| Cuota 2 — amortizacion | 100.46 | 100.46 | +0.00 | OK |
-| Cuota 2 — saldo final | 0.00 | 0.00 | +0.00 | OK |
+| Tasa efectiva por periodo (%) | 0.5852426 | 0.5852426 | +0.0000000 | OK |
+| Cuota constante | 100.8787177 | 100.8787177 | +0.0000000 | OK |
+| Interes total | 1.7574354 | 1.7574354 | +0.0000000 | OK |
+| Total a pagar | 201.7574354 | 201.7574354 | +0.0000000 | OK |
+| Saldo final | 0E-7 | 0E-7 | +0.0000000 | OK |
+| Cuota 1 — interes | 1.1704852 | 1.1704852 | +0.0000000 | OK |
+| Cuota 1 — amortizacion | 99.7082325 | 99.7082325 | +0.0000000 | OK |
+| Cuota 1 — saldo final | 100.2917675 | 100.2917675 | +0.0000000 | OK |
+| Cuota 2 — interes | 0.5869502 | 0.5869502 | +0.0000000 | OK |
+| Cuota 2 — amortizacion | 100.2917675 | 100.2917675 | +0.0000000 | OK |
+| Cuota 2 — saldo final | 0E-7 | 0E-7 | +0.0000000 | OK |
 
-### Caso 2 — S/ 120.00, TEA 40 %, 14 dias, 2 cuotas cada 7 dias
+### Caso 2 — S/ 120.00, TEA 20 %, 14 dias, 2 cuotas semanales
 
 | Variable | Esperado | Sistema | Diferencia | Resultado |
 | --- | ---: | ---: | ---: | :---: |
-| Tasa efectiva por periodo (%) | 0.6563965 | 0.6563965 | +0.0000000 | OK |
-| Cuota constante | 60.59 | 60.59 | +0.00 | OK |
-| Interes total | 1.19 | 1.19 | +0.00 | OK |
-| Total a pagar | 121.19 | 121.19 | +0.00 | OK |
-| Saldo final | 0.00 | 0.00 | +0.00 | OK |
-| Cuota 1 — interes | 0.79 | 0.79 | +0.00 | OK |
-| Cuota 1 — amortizacion | 59.80 | 59.80 | +0.00 | OK |
-| Cuota 1 — saldo final | 60.20 | 60.20 | +0.00 | OK |
-| Cuota 2 — interes | 0.40 | 0.40 | +0.00 | OK |
-| Cuota 2 — amortizacion | 60.20 | 60.20 | +0.00 | OK |
-| Cuota 2 — saldo final | 0.00 | 0.00 | +0.00 | OK |
+| Tasa efectiva por periodo (%) | 0.3551433 | 0.3551433 | +0.0000000 | OK |
+| Cuota constante | 60.3198178 | 60.3198178 | +0.0000000 | OK |
+| Interes total | 0.6396356 | 0.6396356 | +0.0000000 | OK |
+| Total a pagar | 120.6396356 | 120.6396356 | +0.0000000 | OK |
+| Saldo final | 0E-7 | 0E-7 | +0.0000000 | OK |
+| Cuota 1 — interes | 0.4261720 | 0.4261720 | +0.0000000 | OK |
+| Cuota 1 — amortizacion | 59.8936458 | 59.8936458 | +0.0000000 | OK |
+| Cuota 1 — saldo final | 60.1063542 | 60.1063542 | +0.0000000 | OK |
+| Cuota 2 — interes | 0.2134636 | 0.2134636 | +0.0000000 | OK |
+| Cuota 2 — amortizacion | 60.1063542 | 60.1063542 | +0.0000000 | OK |
+| Cuota 2 — saldo final | 0E-7 | 0E-7 | +0.0000000 | OK |
+
+### Caso 3 — S/ 150.00, TEA 30 %, 28 dias, 4 periodos: gracia total, parcial y 2 cuotas
+
+| Variable | Esperado | Sistema | Diferencia | Resultado |
+| --- | ---: | ---: | ---: | :---: |
+| Tasa efectiva por periodo (%) | 0.5114562 | 0.5114562 | +0.0000000 | OK |
+| Cuota constante | 75.9624150 | 75.9624150 | +0.0000000 | OK |
+| Interes total | 2.6959381 | 2.6959381 | +0.0000000 | OK |
+| Total a pagar | 152.6959381 | 152.6959381 | +0.0000000 | OK |
+| Saldo final | 0E-7 | 0E-7 | +0.0000000 | OK |
+| Cuota 1 — interes | 0.7671843 | 0.7671843 | +0.0000000 | OK |
+| Cuota 1 — amortizacion | 0E-7 | 0E-7 | +0.0000000 | OK |
+| Cuota 1 — saldo final | 150.7671843 | 150.7671843 | +0.0000000 | OK |
+| Cuota 2 — interes | 0.7711081 | 0.7711081 | +0.0000000 | OK |
+| Cuota 2 — amortizacion | 0E-7 | 0E-7 | +0.0000000 | OK |
+| Cuota 2 — saldo final | 150.7671843 | 150.7671843 | +0.0000000 | OK |
+| Cuota 3 — interes | 0.7711081 | 0.7711081 | +0.0000000 | OK |
+| Cuota 3 — amortizacion | 75.1913069 | 75.1913069 | +0.0000000 | OK |
+| Cuota 3 — saldo final | 75.5758774 | 75.5758774 | +0.0000000 | OK |
+| Cuota 4 — interes | 0.3865376 | 0.3865376 | +0.0000000 | OK |
+| Cuota 4 — amortizacion | 75.5758774 | 75.5758774 | +0.0000000 | OK |
+| Cuota 4 — saldo final | 0E-7 | 0E-7 | +0.0000000 | OK |
 
 
 ## 6. Conclusion

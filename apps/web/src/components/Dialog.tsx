@@ -1,11 +1,12 @@
 /** Confirmation dialog. Escape closes it, the backdrop click too. */
 
 import { useEffect } from 'react'
+import type { ReactNode } from 'react'
 
 interface DialogProps {
   open: boolean
   title: string
-  body: string
+  body: ReactNode
   confirmLabel: string
   cancelLabel: string
   busy?: boolean

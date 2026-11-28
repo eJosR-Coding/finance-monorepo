@@ -15,13 +15,14 @@ Proyecto academico del curso de **Finanzas e Ingenieria Economica**.
 | Monto maximo por credito | S/ 200.00 |
 | Plazo maximo | 150 dias (5 meses de 30 dias) |
 | Cuotas | Semanales: una cada 7 dias (hasta 21 en 150 dias) |
-| Tasa | Solo TEA (tasa efectiva anual); no hay tasa nominal ni TCEA |
+| Tasa | Solo TEA, entre 15 % y 35 %; no hay tasa nominal ni TCEA |
 | Moneda | PEN (S/) |
-| Metodo de amortizacion | Frances (cuota constante) |
+| Metodo de amortizacion | Frances: cuota constante en todos los periodos sin gracia |
+| Gracia | Plan por periodos: total (T, capitaliza) o parcial (P, solo interes) en los primeros periodos |
 | Ano financiero | 360 dias |
 | Precision de tasas | 7 decimales en porcentaje (9 en la fraccion) |
-| Precision de importes | 2 decimales |
-| Tasa moratoria | 2 % mensual, prorrateada por dias de atraso |
+| Precision de calculo | 7 decimales en todos los importes; se cobra al centimo |
+| Tasa moratoria | 60 % TEA, prorrateada por dias de atraso (base 360) |
 | Tasa maxima legal (BCRP) | 114.13 % TEA, configurable con `PRESTAMEAMI_MAX_LEGAL_ANNUAL_RATE` |
 
 La tasa maxima legal es la del BCRP para operaciones entre personas ajenas al
@@ -258,9 +259,17 @@ respaldo si la clave no existe en el catalogo.
 nativo, asi que se guardan como TEXT y vuelven como `Decimal` de Python. Por eso
 el saldo final de un credito cancelado es exactamente `S/ 0.00`.
 
-**La ultima cuota absorbe el residuo del redondeo.** Es lo que hace que el
-cronograma cierre en cero. En el caso 2 del anexo la ultima cuota es S/ 60.60 y
-no S/ 60.59: ese centavo es el ajuste.
+**Todo se calcula con 7 decimales y la cuota es constante.** Interes,
+amortizacion, saldo, cuota y mora se calculan y guardan con 7 decimales. En el
+ultimo periodo se amortiza todo el saldo y su interes es la cuota menos ese
+saldo: el residuo (menor a una diezmillonesima) no cambia la cuota y el saldo
+cierra en 0 exacto. El dinero se cobra en centimos: una cuota de 70.4569047 se
+cobra S/ 70.46 y queda saldada, porque lo pendiente redondea a S/ 0.00.
+
+**Plan de gracia por periodos.** Los primeros periodos semanales pueden ser de
+gracia total (T: no se paga y el interes se suma al saldo) o parcial (P: se paga
+solo el interes). La cuota constante se calcula sobre el saldo que deja la
+gracia y los periodos que quedan.
 
 **La mora se recalcula al leer.** Cada consulta al dashboard, a los listados o
 al detalle vuelve a evaluar que cuotas vencieron hoy y actualiza el estado de la
@@ -296,11 +305,11 @@ fuente de verdad, asi que:
 cd apps/api && uv run pytest
 ```
 
-Cubren la conversion de la TEA a la tasa del periodo (base 360), el metodo frances, el caso
-de tasa cero, los limites de monto y plazo, los periodos de gracia, el interes
-moratorio, el bloqueo y desbloqueo de clientes morosos, y el flujo completo de
-la demo a traves de HTTP. Incluye un barrido de 100 combinaciones de monto,
-numero de cuotas y tasa que verifica que el saldo final siempre cierre en cero.
+Cubren la conversion de la TEA (15 % a 35 %) a tasa semanal, el metodo frances
+con cuota constante a 7 decimales, el plan de gracia por periodos, los limites
+de monto y plazo, el cobro en centimos, el interes moratorio (TEA 60 %), el bloqueo y desbloqueo de clientes morosos, y el flujo completo de
+la demo a traves de HTTP. Incluye un barrido de 75 combinaciones de monto, numero de cuotas y tasa que
+verifica que la cuota sea constante y el saldo final cierre en cero.
 
 Ademas hay una bateria de pruebas de estres (`tests/test_stress.py`) con los
 limites exactos, los pagos parciales encadenados, la mora dia a dia y la
