@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from app.core.enums import ClientCreditStatus
-from app.schemas.common import Money
+from app.schemas.common import Amount, Money
 from app.schemas.credit import CreditListItem
 from app.schemas.payment import PaymentRead
 
@@ -131,8 +131,8 @@ class ClientListItem(ClientRead):
     """Clients-table row: adds the derived fields the UI shows."""
 
     active_credits: int = 0
-    outstanding_balance: Money
-    late_interest_due: Money = Decimal("0.00")  # mora owed across all credits, today
+    outstanding_balance: Amount
+    late_interest_due: Amount = Decimal("0.00")  # mora owed across all credits, today
     last_movement_at: datetime | None = None
 
 

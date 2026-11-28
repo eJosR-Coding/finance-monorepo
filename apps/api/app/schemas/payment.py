@@ -6,7 +6,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.enums import PaymentMethod
-from app.schemas.common import Money
+from app.schemas.common import Amount, Money
 
 
 class PaymentCreate(BaseModel):
@@ -37,10 +37,10 @@ class PaymentRead(BaseModel):
     installment_id: int
     payment_date: date
     amount_received: Money
-    late_interest_amount: Money
-    compensatory_interest_amount: Money
-    principal_amount: Money
-    remaining_balance: Money
+    late_interest_amount: Amount
+    compensatory_interest_amount: Amount
+    principal_amount: Amount
+    remaining_balance: Amount
     payment_method: PaymentMethod
     notes: str | None
     created_at: datetime
@@ -59,9 +59,9 @@ class PaymentAllocation(BaseModel):
 
     installment_id: int
     installment_number: int
-    late_interest_amount: Money
-    compensatory_interest_amount: Money
-    principal_amount: Money
+    late_interest_amount: Amount
+    compensatory_interest_amount: Amount
+    principal_amount: Amount
     total_applied: Money
     installment_status: str
 
@@ -71,11 +71,11 @@ class PaymentPreview(BaseModel):
 
     amount_received: Money
     due_amount: Money = Field(description="Saldo exigible de la cuota objetivo, con mora incluida.")
-    late_interest_amount: Money
-    compensatory_interest_amount: Money
-    principal_amount: Money
+    late_interest_amount: Amount
+    compensatory_interest_amount: Amount
+    principal_amount: Amount
     total_applied: Money
-    remaining_balance: Money = Field(description="Saldo del credito despues del pago.")
+    remaining_balance: Amount = Field(description="Saldo del credito despues del pago.")
     unapplied_amount: Money = Field(description="Excedente que la deuda no alcanza a absorber.")
     outcome: str = Field(description="exact | partial | surplus")
     days_late: int
@@ -88,10 +88,10 @@ class PaymentResult(BaseModel):
     credit_id: int
     payment_date: date
     amount_received: Money
-    late_interest_amount: Money
-    compensatory_interest_amount: Money
-    principal_amount: Money
-    remaining_balance: Money
+    late_interest_amount: Amount
+    compensatory_interest_amount: Amount
+    principal_amount: Amount
+    remaining_balance: Amount
     credit_status: str
     client_credit_status: str
     allocations: list[PaymentAllocation]

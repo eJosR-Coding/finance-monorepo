@@ -1,8 +1,10 @@
 /** Credit terms + full amortization schedule + payment history. */
 
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 
+import { GraceTag } from '@/components/GraceTag'
 import { Icon } from '@/components/Icon'
 import { Breadcrumb } from '@/components/PageHeader'
 import { StatCard } from '@/components/StatCard'
@@ -19,16 +21,22 @@ export function CreditDetailPage() {
 
   const { data: credit, isLoading, isError, error, refetch } = useCredit(id)
   const { data: payments = [] } = usePayments(id)
+  // Every calculated amount can be read with its 7 decimals or rounded to cents.
+  const [fullPrecision, setFullPrecision] = useState(false)
+  const shown = (value: string) => formatMoney(value, 'S/', fullPrecision ? 7 : 2)
 
   if (isError) {
     return <ErrorState message={translateError(error, t)} onRetry={() => void refetch()} />
   }
   if (isLoading || credit === undefined) return <CardsSkeleton count={5} />
 
+  const gracePeriods = credit.installments.filter((row) => row.grace_type !== 'none')
   const graceLabel =
-    credit.grace_type === 'none'
-      ? t('common.none')
-      : `${t(`grace.${credit.grace_type}`)} · ${credit.grace_days} ${t('common.days')}`
+    gracePeriods.length === 0
+      ? t('grace.none')
+      : gracePeriods
+          .map((row) => `${row.installment_number}: ${t(`grace.${row.grace_type}Short`)}`)
+          .join(', ')
 
   return (
     <>
@@ -154,18 +162,39 @@ export function CreditDetailPage() {
         <Term label={t('creditDetail.grace')} value={graceLabel} />
         <Term
           label={t('creditDetail.lateRate')}
-          value={`${credit.late_monthly_rate_percent} % ${t('common.of')} 30 ${t('common.days')}`}
+          value={t('newCredit.lateRateValue', { value: credit.late_annual_rate_percent })}
         />
       </div>
 
       <div className="hr" />
 
-      <h2 style={{ fontSize: 18, margin: '24px 0 16px' }}>{t('creditDetail.schedule')}</h2>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          margin: '24px 0 16px',
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <h2 style={{ fontSize: 18, margin: 0 }}>{t('creditDetail.schedule')}</h2>
+        <label style={{ fontSize: 13, display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+          <input
+            type="checkbox"
+            checked={fullPrecision}
+            onChange={(event) => setFullPrecision(event.target.checked)}
+            style={{ accentColor: 'var(--color-accent)' }}
+          />
+          {t('newCredit.showSevenDecimals')}
+        </label>
+      </div>
       <div style={{ overflowX: 'auto' }}>
         <table className="table" style={{ marginBottom: 36 }}>
           <thead>
             <tr>
               <th>{t('creditDetail.columns.number')}</th>
+              <th>{t('creditDetail.columns.grace')}</th>
               <th>{t('creditDetail.columns.date')}</th>
               <th>{t('creditDetail.columns.opening')}</th>
               <th>{t('creditDetail.columns.interest')}</th>
@@ -182,12 +211,15 @@ export function CreditDetailPage() {
             {credit.installments.map((row) => (
               <tr key={row.id}>
                 <td>{row.installment_number}</td>
+                <td>
+                  <GraceTag grace={row.grace_type} />
+                </td>
                 <td>{formatDate(row.due_date)}</td>
-                <td className="num">{formatMoney(row.opening_balance)}</td>
-                <td className="num">{formatMoney(row.interest_amount)}</td>
-                <td className="num">{formatMoney(row.amortization_amount)}</td>
-                <td className="num">{formatMoney(row.installment_amount)}</td>
-                <td className="num">{formatMoney(row.closing_balance)}</td>
+                <td className="num">{shown(row.opening_balance)}</td>
+                <td className="num">{shown(row.interest_amount)}</td>
+                <td className="num">{shown(row.amortization_amount)}</td>
+                <td className="num">{shown(row.installment_amount)}</td>
+                <td className="num">{shown(row.closing_balance)}</td>
                 <td className="num">{row.days_late > 0 ? row.days_late : '—'}</td>
                 <td
                   className="num"
@@ -197,13 +229,17 @@ export function CreditDetailPage() {
                       : undefined
                   }
                 >
-                  {Number(row.late_interest) > 0 ? formatMoney(row.late_interest) : '—'}
+                  {Number(row.late_interest) > 0 ? shown(row.late_interest) : '—'}
                 </td>
                 <td className="num">
                   {row.status === 'paid' ? '—' : formatMoney(row.total_due)}
                 </td>
                 <td>
-                  <StatusTag status={row.status} />
+                  {row.grace_type === 'total' ? (
+                    <span className="tag tag-outline">{t('grace.capitalized')}</span>
+                  ) : (
+                    <StatusTag status={row.status} />
+                  )}
                 </td>
               </tr>
             ))}

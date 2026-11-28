@@ -61,6 +61,10 @@ export function SettingsPage() {
       <div className="hr" />
       <p className="sectitle">{t('settings.rates')}</p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 24 }}>
+        <ReadOnly
+          label={t('settings.rateRange')}
+          value={`${config.min_annual_rate} % – ${config.max_annual_rate} % TEA`}
+        />
         <ReadOnly label={t('settings.defaultRate')} value={`${config.default_annual_rate} %`} />
         <ReadOnly
           label={t('settings.legalMaxRate')}
@@ -69,7 +73,8 @@ export function SettingsPage() {
         />
         <ReadOnly
           label={t('settings.lateRate')}
-          value={`${config.late_monthly_rate_percent} % / 30 ${t('common.days')}`}
+          value={`${config.late_annual_rate_percent} % TEA`}
+          note={t('settings.lateRateNote')}
         />
         <ReadOnly
           label={t('settings.daysPerYear')}
@@ -78,6 +83,11 @@ export function SettingsPage() {
         <ReadOnly
           label={t('settings.ratePrecision')}
           value={String(config.rate_percent_decimals)}
+        />
+        <ReadOnly
+          label={t('settings.amountPrecision')}
+          value={String(config.amount_decimals)}
+          note={t('settings.amountPrecisionNote')}
         />
       </div>
 

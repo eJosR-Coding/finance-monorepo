@@ -16,7 +16,7 @@ from app.core import clock
 from app.core.config import settings
 from app.core.enums import PaymentMethod
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
-from app.core.money import ZERO_MONEY, decimal_places, money
+from app.core.money import ZERO_AMOUNT, ZERO_MONEY, amount7, decimal_places, money
 from app.models import Credit, Installment, Payment
 from app.repositories import credits as credits_repo
 from app.repositories import payments as payments_repo
@@ -42,7 +42,7 @@ class _Slice:
 
     @property
     def total(self) -> Decimal:
-        return money(self.late_interest + self.interest + self.principal)
+        return amount7(self.late_interest + self.interest + self.principal)
 
 
 def _validate_input(credit: Credit, amount: Decimal, payment_date: date, today: date) -> None:
@@ -139,7 +139,14 @@ def _targets(credit: Credit, installment_id: int | None) -> list[Installment]:
 def _allocate(
     credit: Credit, amount: Decimal, payment_date: date, installment_id: int | None
 ) -> tuple[list[_Slice], Decimal]:
-    """Split `amount` across installments. Returns the slices and what's left over."""
+    """Split `amount` (cents) across installments. Returns the slices and what's left.
+
+    Each installment takes at most what it costs to clear it today, rounded to
+    cents (`delinquency.payable`). Inside it, the fixed order applies: mora,
+    compensatory interest, principal - all with 7 decimals. When the installment
+    is paid in full, the rounding difference of a fraction of a cent goes to
+    principal, so every slice adds up exactly to the cents received.
+    """
     remaining = money(amount)
     slices: list[_Slice] = []
 
@@ -147,25 +154,38 @@ def _allocate(
         if remaining <= ZERO_MONEY:
             break
 
-        late_due = _late_interest_due(installment, payment_date)
-        pay_late = min(remaining, late_due)
-        remaining = money(remaining - pay_late)
+        payable = delinquency.payable(installment, payment_date)
+        portion = min(remaining, payable)
+        remaining = money(remaining - portion)
 
-        interest_due = balances.interest_pending(installment)
-        pay_interest = min(remaining, interest_due)
-        remaining = money(remaining - pay_interest)
-
-        principal_due = balances.principal_pending(installment)
-        pay_principal = min(remaining, principal_due)
-        remaining = money(remaining - pay_principal)
+        rest = amount7(portion)
+        pay_late = min(rest, _late_interest_due(installment, payment_date))
+        rest = amount7(rest - pay_late)
+        pay_interest = min(rest, balances.interest_pending(installment))
+        rest = amount7(rest - pay_interest)
+        pay_principal = min(rest, balances.principal_pending(installment))
+        rest = amount7(rest - pay_principal)
+        if portion == payable and rest > ZERO_AMOUNT:
+            pay_principal = amount7(pay_principal + rest)  # sub-cent rounding
 
         current = _Slice(installment, pay_late, pay_interest, pay_principal)
-        if current.total == ZERO_MONEY:
+        if current.total == ZERO_AMOUNT:
             # Nothing left to apply here; move on instead of writing a no-op row.
             continue
         slices.append(current)
 
     return slices, remaining
+
+
+def _balance_after(credit: Credit, slices: list[_Slice]) -> Decimal:
+    """Credit balance once the slices are applied, settling each installment in cents."""
+    applied = {s.installment.id: s.interest + s.principal for s in slices}
+    remaining = ZERO_AMOUNT
+    for installment in credit.installments:
+        left = amount7(balances.outstanding_amount(installment) - applied.get(installment.id, 0))
+        if money(left) > ZERO_MONEY:
+            remaining = amount7(remaining + left)
+    return remaining
 
 
 def _outcome(target_due: Decimal, applied: Decimal, unapplied: Decimal) -> str:
@@ -195,15 +215,15 @@ def preview(
         raise ConflictError("CREDIT_ALREADY_PAID", "Este credito ya esta cancelado.")
 
     first = targets[0]
-    target_due = money(balances.outstanding_amount(first) + _late_interest_due(first, payment_date))
+    target_due = delinquency.payable(first, payment_date)
 
     slices, unapplied = _allocate(
         credit, payload.amount_received, payment_date, payload.installment_id
     )
-    applied = money(sum((s.total for s in slices), ZERO_MONEY))
-    principal_applied = money(sum((s.principal for s in slices), ZERO_MONEY))
-    interest_applied = money(sum((s.interest for s in slices), ZERO_MONEY))
-    late_applied = money(sum((s.late_interest for s in slices), ZERO_MONEY))
+    applied = money(sum((s.total for s in slices), ZERO_AMOUNT))
+    principal_applied = amount7(sum((s.principal for s in slices), ZERO_AMOUNT))
+    interest_applied = amount7(sum((s.interest for s in slices), ZERO_AMOUNT))
+    late_applied = amount7(sum((s.late_interest for s in slices), ZERO_AMOUNT))
 
     return PaymentPreview(
         amount_received=money(payload.amount_received),
@@ -212,7 +232,7 @@ def preview(
         compensatory_interest_amount=interest_applied,
         principal_amount=principal_applied,
         total_applied=applied,
-        remaining_balance=money(credit.outstanding_balance - interest_applied - principal_applied),
+        remaining_balance=_balance_after(credit, slices),
         unapplied_amount=unapplied,
         outcome=_outcome(target_due, applied, unapplied),
         days_late=delinquency.days_late(first, payment_date),
@@ -277,23 +297,22 @@ def register(
             )
 
         created: list[Payment] = []
-        balance = credit.outstanding_balance
         for current in slices:
-            balance = money(balance - current.interest - current.principal)
             payment = Payment(
                 credit_id=credit.id,
                 installment_id=current.installment.id,
                 payment_date=payment_date,
-                amount_received=current.total,
+                amount_received=money(current.total),
                 late_interest_amount=current.late_interest,
                 compensatory_interest_amount=current.interest,
                 principal_amount=current.principal,
-                remaining_balance=balance,
+                remaining_balance=ZERO_AMOUNT,  # set right below, once applied
                 payment_method=payload.payment_method or PaymentMethod.cash,
                 notes=payload.notes,
             )
             session.add(payment)
             current.installment.payments.append(payment)
+            payment.remaining_balance = balances.credit_outstanding(credit)
             created.append(payment)
 
         session.flush()
@@ -311,11 +330,13 @@ def register(
         credit_id=credit_id,
         payment_date=payment_date,
         amount_received=money(sum((p.amount_received for p in created), ZERO_MONEY)),
-        late_interest_amount=money(sum((p.late_interest_amount for p in created), ZERO_MONEY)),
-        compensatory_interest_amount=money(
-            sum((p.compensatory_interest_amount for p in created), ZERO_MONEY)
+        late_interest_amount=amount7(
+            sum((p.late_interest_amount for p in created), ZERO_AMOUNT)
         ),
-        principal_amount=money(sum((p.principal_amount for p in created), ZERO_MONEY)),
+        compensatory_interest_amount=amount7(
+            sum((p.compensatory_interest_amount for p in created), ZERO_AMOUNT)
+        ),
+        principal_amount=amount7(sum((p.principal_amount for p in created), ZERO_AMOUNT)),
         remaining_balance=refreshed.outstanding_balance,
         credit_status=refreshed.status,
         client_credit_status=refreshed.client.credit_status,

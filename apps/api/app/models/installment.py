@@ -8,8 +8,8 @@ from sqlalchemy import Date, ForeignKey, Integer, UniqueConstraint
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.enums import InstallmentStatus
-from app.core.types import MoneyColumn
+from app.core.enums import GraceType, InstallmentStatus
+from app.core.types import AmountColumn
 from app.database import Base
 
 if TYPE_CHECKING:
@@ -33,11 +33,19 @@ class Installment(Base):
     installment_number: Mapped[int] = mapped_column(Integer)
     due_date: Mapped[date] = mapped_column(Date)
 
-    opening_balance: Mapped[Decimal] = mapped_column(MoneyColumn)
-    interest_amount: Mapped[Decimal] = mapped_column(MoneyColumn)
-    amortization_amount: Mapped[Decimal] = mapped_column(MoneyColumn)
-    installment_amount: Mapped[Decimal] = mapped_column(MoneyColumn)
-    closing_balance: Mapped[Decimal] = mapped_column(MoneyColumn)
+    # Grace plan: total (T, interest capitalizes), partial (P, interest only)
+    # or none (S, constant French installment).
+    grace_type: Mapped[GraceType] = mapped_column(
+        SAEnum(GraceType, native_enum=False, validate_strings=True, length=10),
+        default=GraceType.none,
+    )
+
+    # Every amount with 7 decimals.
+    opening_balance: Mapped[Decimal] = mapped_column(AmountColumn)
+    interest_amount: Mapped[Decimal] = mapped_column(AmountColumn)
+    amortization_amount: Mapped[Decimal] = mapped_column(AmountColumn)
+    installment_amount: Mapped[Decimal] = mapped_column(AmountColumn)
+    closing_balance: Mapped[Decimal] = mapped_column(AmountColumn)
 
     status: Mapped[InstallmentStatus] = mapped_column(
         SAEnum(InstallmentStatus, native_enum=False, validate_strings=True, length=10),

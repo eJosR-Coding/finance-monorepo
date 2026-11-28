@@ -6,9 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.config import settings
-from app.core.enums import ClientCreditStatus, CreditStatus, InstallmentStatus
+from app.core.enums import ClientCreditStatus, CreditStatus, GraceType, InstallmentStatus
 from app.core.errors import BusinessRuleError, ConflictError, NotFoundError
-from app.core.money import ZERO_MONEY, money
+from app.core.money import ZERO_AMOUNT, ZERO_MONEY, amount7, money
 from app.models import Client, Credit, Installment
 from app.repositories import clients as clients_repo
 from app.repositories import credits as credits_repo
@@ -65,8 +65,7 @@ def simulate(payload: SimulationRequest) -> SimulationResponse:
         term_days=payload.term_days,
         installments_count=payload.installments_count,
         payment_frequency_days=payload.payment_frequency_days,
-        grace_type=payload.grace_type,
-        grace_days=payload.grace_days,
+        grace_plan=payload.grace_plan,
     )
     return SimulationResponse(
         amount=schedule.amount,
@@ -81,13 +80,13 @@ def simulate(payload: SimulationRequest) -> SimulationResponse:
         term_days=payload.term_days,
         installments_count=len(schedule.rows),
         payment_frequency_days=payload.payment_frequency_days,
-        grace_type=payload.grace_type,
-        grace_days=payload.grace_days,
-        late_monthly_rate_percent=settings.late_monthly_rate * 100,
+        grace_periods=schedule.grace_periods,
+        late_annual_rate_percent=settings.late_annual_rate * 100,
         schedule=[
             ScheduleRowRead(
                 installment_number=row.installment_number,
                 due_date=row.due_date,
+                grace_type=row.grace,
                 opening_balance=row.opening_balance,
                 interest=row.interest_amount,
                 amortization=row.amortization_amount,
@@ -125,6 +124,8 @@ def _recent_duplicate(client: Client, payload: CreditTerms) -> Credit | None:
             and credit.start_date == payload.start_date
             and credit.term_days == payload.term_days
             and credit.payment_frequency_days == payload.payment_frequency_days
+            and credit.installments_count == payload.installments_count
+            and credit.grace_periods == len(payload.grace_plan)
             and credit.annual_rate == payload.annual_rate
         )
         if same:
@@ -167,8 +168,7 @@ def create(session: Session, payload: CreditTerms, today: date | None = None) ->
             term_days=payload.term_days,
             installments_count=payload.installments_count,
             payment_frequency_days=payload.payment_frequency_days,
-            grace_type=payload.grace_type,
-            grace_days=payload.grace_days,
+            grace_plan=payload.grace_plan,
         )
 
         credit = Credit(
@@ -178,12 +178,9 @@ def create(session: Session, payload: CreditTerms, today: date | None = None) ->
             term_days=payload.term_days,
             annual_rate=schedule.annual_rate,
             periodic_rate=schedule.periodic_rate,
-            # Partial grace adds an interest-only row, so we store the real
-            # number of installments, not the requested one.
             installments_count=len(schedule.rows),
             payment_frequency_days=payload.payment_frequency_days,
-            grace_type=payload.grace_type,
-            grace_days=payload.grace_days,
+            grace_periods=schedule.grace_periods,
             total_interest=schedule.total_interest,
             total_payment=schedule.total_payment,
             outstanding_balance=schedule.total_payment,
@@ -193,6 +190,7 @@ def create(session: Session, payload: CreditTerms, today: date | None = None) ->
             Installment(
                 installment_number=row.installment_number,
                 due_date=row.due_date,
+                grace_type=row.grace,
                 opening_balance=row.opening_balance,
                 interest_amount=row.interest_amount,
                 amortization_amount=row.amortization_amount,
@@ -245,8 +243,7 @@ def _credit_fields(credit: Credit) -> dict:
         "periodic_rate": credit.periodic_rate,
         "installments_count": credit.installments_count,
         "payment_frequency_days": credit.payment_frequency_days,
-        "grace_type": credit.grace_type,
-        "grace_days": credit.grace_days,
+        "grace_periods": credit.grace_periods,
         "total_interest": credit.total_interest,
         "total_payment": credit.total_payment,
         "outstanding_balance": credit.outstanding_balance,
@@ -262,6 +259,7 @@ def to_installment_read(installment: Installment, today: date) -> InstallmentRea
         id=installment.id,
         installment_number=installment.installment_number,
         due_date=installment.due_date,
+        grace_type=installment.grace_type,
         opening_balance=installment.opening_balance,
         interest_amount=installment.interest_amount,
         amortization_amount=installment.amortization_amount,
@@ -272,7 +270,7 @@ def to_installment_read(installment: Installment, today: date) -> InstallmentRea
         outstanding_amount=outstanding,
         days_late=delinquency.days_late(installment, today),
         late_interest=late,
-        total_due=money(outstanding + late),
+        total_due=delinquency.payable(installment, today),
     )
 
 
@@ -285,24 +283,16 @@ def get_detail(session: Session, credit_id: int, today: date | None = None) -> C
     if credit is None:
         raise NotFoundError("CREDIT_NOT_FOUND", "El credito indicado no existe.")
 
-    # The "headline" installment is the French one: first row that amortizes.
-    french_rows = [i for i in credit.installments if i.amortization_amount > 0]
+    # The headline installment is the constant French one: first non-grace row.
+    regular = [i for i in credit.installments if i.grace_type == GraceType.none]
     installment_amount = (
-        french_rows[0].installment_amount
-        if french_rows
-        else credit.installments[0].installment_amount
+        regular[0].installment_amount if regular else credit.installments[0].installment_amount
     )
 
     late_due = delinquency.credit_late_interest_due(credit, today)
-    overdue_amount = money(
-        sum(
-            (
-                balances.outstanding_amount(i)
-                for i in credit.installments
-                if delinquency.days_late(i, today) > 0
-            ),
-            ZERO_MONEY,
-        )
+    overdue = [i for i in credit.installments if delinquency.days_late(i, today) > 0]
+    overdue_amount = amount7(
+        sum((balances.outstanding_amount(i) for i in overdue), ZERO_AMOUNT)
     )
     return CreditDetail(
         **_credit_fields(credit),
@@ -310,12 +300,14 @@ def get_detail(session: Session, credit_id: int, today: date | None = None) -> C
         days_late=delinquency.credit_days_late(credit, today),
         late_interest_due=late_due,
         overdue_amount=overdue_amount,
-        total_due_today=money(overdue_amount + late_due),
+        total_due_today=money(
+            sum((delinquency.payable(i, today) for i in overdue), ZERO_MONEY)
+        ),
         client_dni=credit.client.dni,
         client_credit_status=credit.client.credit_status,
         next_due_date=_next_due_date(credit),
         installment_amount=installment_amount,
-        late_monthly_rate_percent=settings.late_monthly_rate * 100,
+        late_annual_rate_percent=settings.late_annual_rate * 100,
         installments=[to_installment_read(i, today) for i in credit.installments],
     )
 

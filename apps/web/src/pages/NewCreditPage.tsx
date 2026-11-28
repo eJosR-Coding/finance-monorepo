@@ -13,11 +13,12 @@ import { useTranslation } from 'react-i18next'
 
 import { Field } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
-import { Segmented } from '@/components/Segmented'
 import { Dialog } from '@/components/Dialog'
 import { InlineError } from '@/components/States'
 import { StatusTag } from '@/components/Tag'
 import { ClientPicker } from '@/components/ClientPicker'
+import { GracePlanEditor } from '@/components/GracePlanEditor'
+import { GraceTag } from '@/components/GraceTag'
 import { useToast } from '@/features/ui/ToastContext'
 import { useClient, useConfig, useInvalidateAll } from '@/hooks/queries'
 import { useSingleSubmit } from '@/hooks/useSingleSubmit'
@@ -25,7 +26,7 @@ import { errorCode, translateError } from '@/lib/errors'
 import { formatDate, formatMoney, todayIso } from '@/lib/format'
 import { decimalInput, decimalsOf, integerInput, isWholeNumber } from '@/lib/inputs'
 import { creditsApi } from '@/services/api'
-import type { ClientListItem, CreditTerms, GraceType, Simulation } from '@/types/api'
+import type { ClientListItem, CreditTerms, GracePeriod, Simulation } from '@/types/api'
 
 interface FormState {
   amount: string
@@ -33,8 +34,7 @@ interface FormState {
   termDays: string
   installments: string
   annualRate: string
-  graceType: GraceType
-  graceDays: string
+  gracePlan: GracePeriod[]
 }
 
 type Errors = Partial<Record<keyof FormState, string>>
@@ -58,8 +58,7 @@ export function NewCreditPage() {
     termDays: '14',
     installments: '2',
     annualRate: '40.00',
-    graceType: 'none',
-    graceDays: '0',
+    gracePlan: [],
   })
   const [errors, setErrors] = useState<Errors>({})
   const [simulation, setSimulation] = useState<Simulation | null>(null)
@@ -85,7 +84,15 @@ export function NewCreditPage() {
   // Installments are always weekly; the backend owns the number.
   const weekDays = config?.payment_frequency_days ?? 7
   const maxLegalRate = config?.max_legal_annual_rate ?? '114.13'
-  const lateRate = simulation?.late_monthly_rate_percent ?? config?.late_monthly_rate_percent ?? '2.00'
+  const lateRate =
+    simulation?.late_annual_rate_percent ?? config?.late_annual_rate_percent ?? '60.00'
+  const minRate = config?.min_annual_rate ?? '15.00'
+  const maxRate = config?.max_annual_rate ?? '35.00'
+  // Show every calculated amount with its 7 decimals, or rounded to cents.
+  const [fullPrecision, setFullPrecision] = useState(false)
+  const shown = (value: string) => formatMoney(value, 'S/', fullPrecision ? 7 : 2)
+  // Tight table cells: no currency symbol (it goes in the header).
+  const cell = (value: string) => formatMoney(value, '', fullPrecision ? 7 : 2)
   const blocked = client?.credit_status === 'blocked'
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
@@ -101,7 +108,6 @@ export function NewCreditPage() {
     const installments = Number(form.installments)
     const frequency = weekDays
     const rate = Number(form.annualRate)
-    const grace = form.graceType === 'none' ? 0 : Number(form.graceDays)
 
     if (form.amount.trim() === '') found.amount = t('validation.required')
     else if (!Number.isFinite(amount) || amount <= 0) found.amount = t('validation.amountPositive')
@@ -123,15 +129,21 @@ export function NewCreditPage() {
     if (form.annualRate.trim() === '') found.annualRate = t('validation.required')
     else if (!Number.isFinite(rate) || rate < 0) found.annualRate = t('validation.rateNegative')
     else if (decimalsOf(form.annualRate) > 2) found.annualRate = t('validation.maxTwoDecimals')
-    else if (rate > Number(maxLegalRate)) {
+    else if (rate < Number(minRate) || rate > Number(maxRate)) {
+      found.annualRate = t('validation.rateRange', { min: minRate, max: maxRate })
+    } else if (rate > Number(maxLegalRate)) {
       found.annualRate = t('validation.rateAboveLegal', { rate: maxLegalRate })
     }
 
-    if (form.graceType !== 'none' && (!isWholeNumber(form.graceDays) || grace < 1)) {
-      found.graceDays = t('validation.graceMin')
+    if (
+      found.installments === undefined &&
+      form.gracePlan.length > 0 &&
+      form.gracePlan.length >= installments
+    ) {
+      found.gracePlan = t('validation.graceTooLong', { max: Math.max(installments - 1, 0) })
     }
 
-    const lastDay = grace + installments * frequency
+    const lastDay = installments * frequency
     if (
       found.termDays === undefined &&
       found.installments === undefined &&
@@ -139,7 +151,7 @@ export function NewCreditPage() {
       lastDay > term
     ) {
       found.installments = t('validation.tooManyWeeks', {
-        max: Math.max(Math.floor((term - grace) / frequency), 0),
+        max: Math.max(Math.floor(term / frequency), 0),
         term,
       })
     }
@@ -158,8 +170,7 @@ export function NewCreditPage() {
       term_days: Number(form.termDays),
       installments_count: Number(form.installments),
       payment_frequency_days: weekDays,
-      grace_type: form.graceType,
-      grace_days: form.graceType === 'none' ? 0 : Number(form.graceDays),
+      grace_plan: form.gracePlan,
     }
   }, [client, form, weekDays])
 
@@ -173,8 +184,7 @@ export function NewCreditPage() {
         term_days: Number(form.termDays),
         installments_count: Number(form.installments),
         payment_frequency_days: weekDays,
-        grace_type: form.graceType,
-        grace_days: form.graceType === 'none' ? 0 : Number(form.graceDays),
+        grace_plan: form.gracePlan,
       }
       return creditsApi.simulate(payload)
     },
@@ -305,14 +315,7 @@ export function NewCreditPage() {
               hint={
                 isWholeNumber(form.termDays)
                   ? t('newCredit.maxWeeks', {
-                      count: Math.max(
-                        Math.floor(
-                          (Number(form.termDays) -
-                            (form.graceType === 'none' ? 0 : Number(form.graceDays) || 0)) /
-                            weekDays,
-                        ),
-                        0,
-                      ),
+                      count: Math.floor(Number(form.termDays) / weekDays),
                     })
                   : undefined
               }
@@ -348,7 +351,7 @@ export function NewCreditPage() {
             htmlFor="annualRate"
             error={errors.annualRate}
             tip={t('newCredit.teaTip')}
-            hint={t('newCredit.legalMax', { rate: maxLegalRate })}
+            hint={t('newCredit.rateRange', { min: minRate, max: maxRate })}
             className="max-w-[260px]"
           >
             <input
@@ -362,35 +365,15 @@ export function NewCreditPage() {
 
           <div className="hr" style={{ marginTop: 24 }} />
           <p className="sectitle">{t('newCredit.sectionGrace')}</p>
-          <div style={{ display: 'flex', gap: 16, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <Segmented
-              ariaLabel={t('newCredit.sectionGrace')}
-              value={form.graceType}
-              onChange={(value) => set('graceType', value)}
-              options={[
-                { value: 'none', label: t('grace.none') },
-                { value: 'partial', label: t('grace.partial') },
-                { value: 'total', label: t('grace.total') },
-              ]}
-            />
-            {form.graceType !== 'none' && (
-              <Field
-                label={t('newCredit.graceDays')}
-                htmlFor="graceDays"
-                tip={t('newCredit.graceTip')}
-                error={errors.graceDays}
-              >
-                <input
-                  id="graceDays"
-                  className={errors.graceDays ? 'input input-invalid' : 'input'}
-                  inputMode="numeric"
-                  style={{ width: 120 }}
-                  value={form.graceDays}
-                  onChange={(event) => set('graceDays', integerInput(event.target.value))}
-                />
-              </Field>
-            )}
-          </div>
+          <p className="field-hint" style={{ margin: '-4px 0 12px' }}>
+            {t('newCredit.graceHelp')}
+          </p>
+          <GracePlanEditor
+            value={form.gracePlan}
+            onChange={(plan) => set('gracePlan', plan)}
+            maxPeriods={Math.max(Number(form.installments) - 1, 0)}
+            error={errors.gracePlan}
+          />
 
           <div className="hr" style={{ marginTop: 24 }} />
           <p className="sectitle">{t('newCredit.sectionLate')}</p>
@@ -457,6 +440,14 @@ export function NewCreditPage() {
                     label={t('newCredit.periodicRate')}
                     value={`${simulation.periodic_rate_percent} %`}
                   />
+                  <SummaryItem
+                    label={t('newCredit.gracePeriods')}
+                    value={String(simulation.grace_periods)}
+                  />
+                  <SummaryItem
+                    label={t('newCredit.financedPrincipal')}
+                    value={formatMoney(simulation.financed_principal, 'S/', 7)}
+                  />
                 </div>
 
                 <div className="hr" style={{ margin: '12px 0' }} />
@@ -467,41 +458,69 @@ export function NewCreditPage() {
                   tip={t('newCredit.installmentTip')}
                   emphasis
                 />
-                <Row
-                  label={t('newCredit.totalInterest')}
-                  value={formatMoney(simulation.total_interest)}
-                />
-                <Row
-                  label={t('newCredit.totalPayment')}
-                  value={formatMoney(simulation.total_payment)}
-                />
+                <p className="field-hint" style={{ margin: '-4px 0 8px', textAlign: 'right' }}>
+                  {t('newCredit.exactValue', {
+                    value: formatMoney(simulation.installment_amount, 'S/', 7),
+                  })}
+                </p>
+                <Row label={t('newCredit.totalInterest')} value={shown(simulation.total_interest)} />
+                <Row label={t('newCredit.totalPayment')} value={shown(simulation.total_payment)} />
 
                 <div className="hr" style={{ margin: '14px 0' }} />
-                <p className="sectitle" style={{ marginBottom: 10 }}>
-                  {t('newCredit.schedule')}
-                </p>
-                <table className="table" style={{ fontSize: 12.5 }}>
-                  <thead>
-                    <tr>
-                      <th>{t('newCredit.columns.number')}</th>
-                      <th>{t('newCredit.columns.date')}</th>
-                      <th>{t('newCredit.columns.interest')}</th>
-                      <th>{t('newCredit.columns.capital')}</th>
-                      <th>{t('newCredit.columns.installment')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {simulation.schedule.map((row) => (
-                      <tr key={row.installment_number}>
-                        <td>{row.installment_number}</td>
-                        <td>{formatDate(row.due_date)}</td>
-                        <td className="num">{formatMoney(row.interest)}</td>
-                        <td className="num">{formatMoney(row.amortization)}</td>
-                        <td className="num">{formatMoney(row.installment)}</td>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 10,
+                  }}
+                >
+                  <p className="sectitle" style={{ margin: 0 }}>
+                    {t('newCredit.schedule')}
+                  </p>
+                  <label style={{ fontSize: 12, display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      type="checkbox"
+                      checked={fullPrecision}
+                      onChange={(event) => setFullPrecision(event.target.checked)}
+                      style={{ accentColor: 'var(--color-accent)' }}
+                    />
+                    {t('newCredit.showSevenDecimals')}
+                  </label>
+                </div>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="table" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                    <caption className="field-hint" style={{ captionSide: 'bottom', textAlign: 'left' }}>
+                      {t('newCredit.amountsInSoles')}
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th>{t('newCredit.columns.number')}</th>
+                        <th>{t('newCredit.columns.grace')}</th>
+                        <th>{t('newCredit.columns.date')}</th>
+                        <th>{t('newCredit.columns.interest')}</th>
+                        <th>{t('newCredit.columns.capital')}</th>
+                        <th>{t('newCredit.columns.installment')}</th>
+                        <th>{t('newCredit.columns.balance')}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {simulation.schedule.map((row) => (
+                        <tr key={row.installment_number}>
+                          <td>{row.installment_number}</td>
+                          <td>
+                            <GraceTag grace={row.grace_type} />
+                          </td>
+                          <td>{formatDate(row.due_date)}</td>
+                          <td className="num">{cell(row.interest)}</td>
+                          <td className="num">{cell(row.amortization)}</td>
+                          <td className="num">{cell(row.installment)}</td>
+                          <td className="num">{cell(row.closing_balance)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
                 <div
                   style={{
@@ -513,7 +532,9 @@ export function NewCreditPage() {
                   }}
                 >
                   <span>{t('newCredit.finalBalance')}</span>
-                  <span style={{ fontWeight: 700 }}>{formatMoney(simulation.final_balance)}</span>
+                  <span style={{ fontWeight: 700 }}>
+                    {formatMoney(simulation.final_balance, 'S/', 7)}
+                  </span>
                 </div>
 
                 <button
@@ -538,11 +559,56 @@ export function NewCreditPage() {
       <Dialog
         open={confirmOpen}
         title={t('newCredit.confirmTitle')}
-        body={t('newCredit.confirmBody', {
-          amount: formatMoney(simulation?.amount ?? form.amount),
-          client: client?.full_name ?? '',
-          count: simulation?.installments_count ?? Number(form.installments),
-        })}
+        body={
+          simulation === null ? (
+            ''
+          ) : (
+            <div>
+              <p style={{ margin: '0 0 10px' }}>
+                {t('newCredit.confirmBody', {
+                  amount: formatMoney(simulation.amount),
+                  client: client?.full_name ?? '',
+                  count: simulation.installments_count,
+                })}
+              </p>
+              <table className="table" style={{ fontSize: 12.5 }}>
+                <tbody>
+                  {[
+                    [t('newCredit.capital'), formatMoney(simulation.amount)],
+                    [t('newCredit.rate'), `${simulation.annual_rate} %`],
+                    [t('newCredit.periodicRate'), `${simulation.periodic_rate_percent} %`],
+                    [
+                      t('newCredit.installmentsLabel'),
+                      t('newCredit.weeksValue', { count: simulation.installments_count }),
+                    ],
+                    [t('newCredit.gracePeriods'), gracePlanLabel(simulation.schedule, t)],
+                    [
+                      t('newCredit.estimatedInstallment'),
+                      `${formatMoney(simulation.installment_amount)} (${formatMoney(
+                        simulation.installment_amount,
+                        'S/',
+                        7,
+                      )})`,
+                    ],
+                    [t('newCredit.totalInterest'), formatMoney(simulation.total_interest, 'S/', 7)],
+                    [t('newCredit.totalPayment'), formatMoney(simulation.total_payment, 'S/', 7)],
+                    [
+                      t('newCredit.lateRate'),
+                      t('newCredit.lateRateValue', { value: simulation.late_annual_rate_percent }),
+                    ],
+                  ].map(([label, value]) => (
+                    <tr key={label}>
+                      <td style={{ opacity: 0.7 }}>{label}</td>
+                      <td className="num" style={{ fontWeight: 700 }}>
+                        {value}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
         confirmLabel={t('newCredit.confirm')}
         cancelLabel={t('common.cancel')}
         busy={createMutation.isPending}
@@ -611,4 +677,15 @@ function Row({
       </span>
     </div>
   )
+}
+
+function gracePlanLabel(
+  rows: Simulation['schedule'],
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
+  const letters = rows.filter((row) => row.grace_type !== 'none')
+  if (letters.length === 0) return t('grace.none')
+  return letters
+    .map((row) => `${row.installment_number}: ${t(`grace.${row.grace_type}Short`)}`)
+    .join(', ')
 }

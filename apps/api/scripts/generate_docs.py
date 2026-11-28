@@ -41,11 +41,29 @@ def run_case(case: AcademicCase) -> Schedule:
         term_days=case.term_days,
         installments_count=case.installments_count,
         payment_frequency_days=case.payment_frequency_days,
+        grace_plan=case.grace_plan,
     )
 
 
 def money(value: Decimal) -> str:
     return f"S/ {value:,.2f}"
+
+
+def amount(value: Decimal) -> str:
+    """Calculated amounts are shown with the 7 decimals they are computed with."""
+    return f"{value:,.7f}"
+
+
+GRACE_LETTER = {"total": "T", "partial": "P", "none": "S"}
+
+
+def grace_label(case: AcademicCase) -> str:
+    if not case.grace_plan:
+        return "Sin gracia"
+    names = {"total": "total", "partial": "parcial"}
+    return ", ".join(
+        f"periodo {k} {names[g.value]}" for k, g in enumerate(case.grace_plan, start=1)
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -64,9 +82,9 @@ def schedule_section(case: AcademicCase, schedule: Schedule) -> str:
     lines.append(f"| TEA | {case.annual_rate} % |")
     lines.append(f"| Fecha de inicio | {case.start_date.strftime('%d/%m/%Y')} |")
     lines.append(f"| Plazo | {case.term_days} dias |")
-    lines.append(f"| Numero de cuotas (n) | {case.installments_count} |")
-    lines.append(f"| Frecuencia de pago | cada {case.payment_frequency_days} dias |")
-    lines.append("| Periodo de gracia | Sin gracia |")
+    lines.append(f"| Numero de periodos (n) | {case.installments_count} |")
+    lines.append(f"| Frecuencia de pago | semanal, cada {case.payment_frequency_days} dias |")
+    lines.append(f"| Plan de gracia | {grace_label(case)} |")
     lines.append(f"| Base anual | {settings.days_per_year} dias |\n")
 
     lines.append("### Conversion de la tasa\n")
@@ -80,31 +98,37 @@ def schedule_section(case: AcademicCase, schedule: Schedule) -> str:
     lines.append(f"i_{case.payment_frequency_days} = {schedule.periodic_rate_percent} %")
     lines.append("```\n")
 
-    lines.append("### Cuota (metodo frances)\n")
+    regular = case.installments_count - len(case.grace_plan)
+    lines.append("### Cuota constante (metodo frances)\n")
     lines.append("```")
-    lines.append("C = P * [ i (1+i)^n ] / [ (1+i)^n - 1 ]")
+    lines.append("C = P' * [ i (1+i)^m ] / [ (1+i)^m - 1 ]")
     lines.append(
-        f"C = {case.amount} * [ {schedule.periodic_rate} "
-        f"(1+{schedule.periodic_rate})^{case.installments_count} ] / "
-        f"[ (1+{schedule.periodic_rate})^{case.installments_count} - 1 ]"
+        f"P' = saldo despues de la gracia = {schedule.financed_principal}"
+        f"   m = periodos sin gracia = {regular}"
+    )
+    lines.append(
+        f"C = {schedule.financed_principal} * [ {schedule.periodic_rate} "
+        f"(1+{schedule.periodic_rate})^{regular} ] / "
+        f"[ (1+{schedule.periodic_rate})^{regular} - 1 ]"
     )
     lines.append(f"C = {schedule.installment_amount}")
     lines.append("```\n")
 
     lines.append("### Cronograma de amortizacion\n")
     lines.append(
-        "| # | Fecha | Saldo inicial | Interes | Amortizacion | Cuota | Saldo final |"
+        "| # | Fecha | Gracia | Saldo inicial | Interes | Amortizacion | Cuota | Saldo final |"
     )
-    lines.append("| ---: | --- | ---: | ---: | ---: | ---: | ---: |")
+    lines.append("| ---: | --- | :---: | ---: | ---: | ---: | ---: | ---: |")
     for row in schedule.rows:
         lines.append(
             f"| {row.installment_number} "
             f"| {row.due_date.strftime('%d/%m/%Y')} "
-            f"| {money(row.opening_balance)} "
-            f"| {money(row.interest_amount)} "
-            f"| {money(row.amortization_amount)} "
-            f"| {money(row.installment_amount)} "
-            f"| {money(row.closing_balance)} |"
+            f"| {GRACE_LETTER[row.grace.value]} "
+            f"| {amount(row.opening_balance)} "
+            f"| {amount(row.interest_amount)} "
+            f"| {amount(row.amortization_amount)} "
+            f"| {amount(row.installment_amount)} "
+            f"| {amount(row.closing_balance)} |"
         )
     lines.append("")
 
@@ -112,19 +136,18 @@ def schedule_section(case: AcademicCase, schedule: Schedule) -> str:
     lines.append("| Variable | Valor |")
     lines.append("| --- | --- |")
     lines.append(f"| Tasa efectiva por periodo | {schedule.periodic_rate_percent} % |")
-    lines.append(f"| Cuota constante | {money(schedule.installment_amount)} |")
-    lines.append(f"| Interes total | {money(schedule.total_interest)} |")
-    lines.append(f"| Total a pagar | {money(schedule.total_payment)} |")
-    lines.append(f"| **Saldo final** | **{money(schedule.final_balance)}** |\n")
-
-    if schedule.rows[-1].installment_amount != schedule.installment_amount:
-        difference = schedule.rows[-1].installment_amount - schedule.installment_amount
-        lines.append(
-            f"> Nota: la ultima cuota es {money(schedule.rows[-1].installment_amount)} y no "
-            f"{money(schedule.installment_amount)} (diferencia de {money(difference)}). "
-            "Es el ajuste de redondeo que absorbe la ultima cuota para que el saldo "
-            "cierre exactamente en S/ 0.00.\n"
-        )
+    lines.append(
+        f"| Cuota constante | {amount(schedule.installment_amount)} "
+        f"({money(schedule.installment_amount)}) |"
+    )
+    lines.append(f"| Interes total | {amount(schedule.total_interest)} |")
+    lines.append(f"| Total a pagar | {amount(schedule.total_payment)} |")
+    lines.append(f"| **Saldo final** | **{amount(schedule.final_balance)}** |\n")
+    lines.append(
+        "> Todas las cuotas sin gracia son iguales. En el ultimo periodo se amortiza el "
+        "saldo completo y su interes es la cuota menos ese saldo: asi el residuo del "
+        "septimo decimal no altera la cuota y el saldo cierra exactamente en 0.\n"
+    )
 
     return "\n".join(lines)
 
@@ -135,8 +158,10 @@ def write_test_cases() -> None:
         GENERATED_NOTE,
         "\nCasos de prueba del motor financiero. Los mismos numeros estan verificados "
         "por `pytest` en `apps/api/tests/test_finance.py`.\n",
-        "\nConvenciones: metodo frances, base 360 dias, tasas con 7 decimales en "
-        "porcentaje e importes con 2 decimales.\n\n",
+        "\nConvenciones: metodo frances con cuota constante, cuotas semanales, base "
+        "360 dias, TEA entre 15 % y 35 %, todos los calculos con 7 decimales. "
+        "Gracia: T = total (el interes se capitaliza), P = parcial (solo interes), "
+        "S = sin gracia.\n\n",
     ]
     for case in ACADEMIC_CASES:
         parts.append(schedule_section(case, run_case(case)))
@@ -246,22 +271,22 @@ curl -s -X POST http://localhost:8000/api/credits/simulate \\
   -H 'Content-Type: application/json' \\
   -d '{
     "client_id": 1,
-    "amount": "140.00",
-    "annual_rate": "40.00",
+    "amount": "150.00",
+    "annual_rate": "30.00",
     "start_date": "2026-09-12",
-    "term_days": 14,
-    "installments_count": 2,
+    "term_days": 28,
+    "installments_count": 4,
     "payment_frequency_days": 7,
-    "grace_type": "none",
-    "grace_days": 0
+    "grace_plan": ["total", "partial"]
   }' | jq
 ```
 """,
         "\n## 2. Resultado de la bateria de tests\n",
         f"\n```\n$ uv run pytest -q\n{summary}\n```\n",
-        "\nLos tests cubren la conversion de tasas, el metodo frances, la tasa cero, "
-        "los limites de monto y plazo, los periodos de gracia, el interes moratorio, "
-        "el bloqueo de clientes morosos y el flujo completo de la demo por HTTP.\n",
+        "\nLos tests cubren la conversion de la TEA (15 % a 35 %), el metodo frances con "
+        "cuota constante a 7 decimales, el plan de gracia por periodos (total y parcial), "
+        "los limites de monto y plazo, el interes moratorio (TEA 60 %), el cobro en "
+        "centimos, el bloqueo de clientes morosos y el flujo completo de la demo por HTTP.\n",
         "\n## 3. Capturas de la aplicacion\n",
         """
 Capturadas sobre la aplicacion en ejecucion (API en el puerto 8000 y frontend
@@ -271,10 +296,10 @@ en el 5173) con la base cargada por `scripts/seed.py`.
 
 ![Simulador de credito](evidence/04-simulador-cronograma.png)
 
-Credito de S/ 140.00 a TEA 40 %, 14 dias, 2 cuotas cada 7 dias. La tasa
-periodica es 0.6563965 %, la cuota S/ 70.69, el interes total S/ 1.38, el total
-a pagar S/ 141.38 y el **saldo final S/ 0.00**. Los mismos numeros que devuelve
-`POST /api/credits/simulate` y que verifican los tests.
+El simulador muestra la tasa semanal con 7 decimales, la cuota constante, el
+plan de gracia de cada periodo (T, P o S) y el cronograma completo, que cierra
+en **saldo final 0**. Los mismos numeros que devuelve `POST /api/credits/simulate`
+y que verifican los tests.
 
 ### Dashboard
 
@@ -295,21 +320,24 @@ a pagar S/ 141.38 y el **saldo final S/ 0.00**. Los mismos numeros que devuelve
         "\n## 4. Contraste contra Excel\n",
         """
 El archivo [prestameami-cronogramas.xlsx](evidence/prestameami-cronogramas.xlsx)
-reconstruye los dos casos **con formulas vivas de Excel**, no con numeros
+reconstruye los tres casos **con formulas vivas de Excel**, no con numeros
 pegados. Cada hoja trae abajo una tabla que resta lo que calcula Excel menos lo
-que devuelve el sistema; la columna Diferencia debe dar 0.00 en todas las filas.
+que devuelve el sistema; la columna Diferencia debe dar 0 en todas las filas.
 
 | Concepto | Formula en la hoja |
 | --- | --- |
-| Tasa periodica | `=REDONDEAR((1+TEA)^(dias/360)-1; 9)` |
-| Cuota | `=REDONDEAR(PAGO(i; n; -P); 2)` |
-| Interes del periodo | `=REDONDEAR(saldo_anterior * i; 2)` |
-| Amortizacion | `=REDONDEAR(cuota - interes; 2)` |
-| Saldo | `=REDONDEAR(saldo_anterior - amortizacion; 2)` |
-| Ultima cuota | amortiza todo el saldo restante, para cerrar en 0.00 |
+| Tasa semanal | `=REDONDEAR((1+TEA)^(7/360)-1; 9)` |
+| Cuota constante | `=REDONDEAR(PAGO(i; n - gracia; -saldo despues de la gracia); 7)` |
+| Interes del periodo | `=REDONDEAR(saldo_anterior * i; 7)` |
+| Gracia total (T) | cuota 0, saldo = saldo_anterior + interes |
+| Gracia parcial (P) | cuota = interes, el saldo no cambia |
+| Amortizacion (S) | `=REDONDEAR(cuota - interes; 7)` |
+| Saldo | `=REDONDEAR(saldo_anterior - amortizacion; 7)` |
+| Ultimo periodo | amortiza todo el saldo; interes = cuota - saldo (la cuota no cambia) |
 
-La hoja **Simulador libre** permite cambiar capital, TEA, numero de cuotas y
-frecuencia, y recalcula el cronograma completo dentro de Excel.
+La hoja **Simulador libre** permite cambiar capital, TEA, numero de periodos y
+el plan de gracia (T / P / S por periodo), y recalcula el cronograma completo
+dentro de Excel.
 
 Esta equivalencia no se afirma de palabra: `tests/test_excel.py` regenera el
 libro, se lo entrega a LibreOffice para que **recalcule de verdad** todas las
@@ -449,7 +477,7 @@ def write_erd() -> None:
     lines.append("| Entidad | Campo | Valores |")
     lines.append("| --- | --- | --- |")
     lines.append("| CLIENT | credit_status | `enabled`, `blocked` |")
-    lines.append("| CREDIT | grace_type | `none`, `partial`, `total` |")
+    lines.append("| INSTALLMENT | grace_type | `total` (T), `partial` (P), `none` (S) |")
     lines.append("| CREDIT | status | `active`, `paid`, `overdue` |")
     lines.append("| INSTALLMENT | status | `pending`, `paid`, `overdue` |")
     lines.append("| PAYMENT | payment_method | `cash`, `yape`, `plin`, `transfer` |\n")

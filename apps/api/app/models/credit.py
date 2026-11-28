@@ -10,8 +10,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core import clock
 from app.core.config import settings
-from app.core.enums import CreditStatus, GraceType
-from app.core.types import MoneyColumn, PercentColumn, RateColumn
+from app.core.enums import CreditStatus
+from app.core.types import AmountColumn, MoneyColumn, PercentColumn, RateColumn
 from app.database import Base
 
 if TYPE_CHECKING:
@@ -36,7 +36,10 @@ class Credit(Base):
         ),
         CheckConstraint("installments_count >= 1", name="ck_credit_installments_min"),
         CheckConstraint("payment_frequency_days >= 1", name="ck_credit_frequency_min"),
-        CheckConstraint("grace_days >= 0", name="ck_credit_grace_non_negative"),
+        CheckConstraint(
+            "grace_periods >= 0 AND grace_periods < installments_count",
+            name="ck_credit_grace_periods",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -54,15 +57,13 @@ class Credit(Base):
     installments_count: Mapped[int] = mapped_column(Integer)
     payment_frequency_days: Mapped[int] = mapped_column(Integer)
 
-    grace_type: Mapped[GraceType] = mapped_column(
-        SAEnum(GraceType, native_enum=False, validate_strings=True, length=10),
-        default=GraceType.none,
-    )
-    grace_days: Mapped[int] = mapped_column(Integer, default=0)
+    # How many of the first periods are grace (each one is marked on its
+    # installment as total or partial).
+    grace_periods: Mapped[int] = mapped_column(Integer, default=0)
 
-    total_interest: Mapped[Decimal] = mapped_column(MoneyColumn)
-    total_payment: Mapped[Decimal] = mapped_column(MoneyColumn)
-    outstanding_balance: Mapped[Decimal] = mapped_column(MoneyColumn)
+    total_interest: Mapped[Decimal] = mapped_column(AmountColumn)
+    total_payment: Mapped[Decimal] = mapped_column(AmountColumn)
+    outstanding_balance: Mapped[Decimal] = mapped_column(AmountColumn)
 
     status: Mapped[CreditStatus] = mapped_column(
         SAEnum(CreditStatus, native_enum=False, validate_strings=True, length=10),

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core import clock
 from app.core.enums import PaymentMethod
-from app.core.types import MoneyColumn
+from app.core.types import AmountColumn, MoneyColumn
 from app.database import Base
 
 if TYPE_CHECKING:
@@ -45,11 +45,12 @@ class Payment(Base):
     amount_received: Mapped[Decimal] = mapped_column(MoneyColumn)
 
     # Mandatory academic waterfall: late fee -> compensatory interest -> principal.
-    late_interest_amount: Mapped[Decimal] = mapped_column(MoneyColumn)
-    compensatory_interest_amount: Mapped[Decimal] = mapped_column(MoneyColumn)
-    principal_amount: Mapped[Decimal] = mapped_column(MoneyColumn)
+    # The split of the cents received, with 7 decimals.
+    late_interest_amount: Mapped[Decimal] = mapped_column(AmountColumn)
+    compensatory_interest_amount: Mapped[Decimal] = mapped_column(AmountColumn)
+    principal_amount: Mapped[Decimal] = mapped_column(AmountColumn)
 
-    remaining_balance: Mapped[Decimal] = mapped_column(MoneyColumn)  # credit balance after
+    remaining_balance: Mapped[Decimal] = mapped_column(AmountColumn)  # credit balance after
 
     payment_method: Mapped[PaymentMethod] = mapped_column(
         SAEnum(PaymentMethod, native_enum=False, validate_strings=True, length=10)

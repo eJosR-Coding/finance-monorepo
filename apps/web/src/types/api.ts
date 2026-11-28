@@ -6,6 +6,8 @@
 
 export type ClientCreditStatus = 'enabled' | 'blocked'
 export type GraceType = 'none' | 'partial' | 'total'
+/** A grace period in the plan: total (T) or partial (P). */
+export type GracePeriod = 'total' | 'partial'
 export type CreditStatus = 'active' | 'paid' | 'overdue'
 export type InstallmentStatus = 'pending' | 'paid' | 'overdue'
 export type PaymentMethod = 'cash' | 'yape' | 'plin' | 'transfer'
@@ -89,8 +91,8 @@ export interface CreditTerms {
   term_days: number
   installments_count: number
   payment_frequency_days: number
-  grace_type: GraceType
-  grace_days: number
+  /** Grace plan for the first periods; the rest pay the constant installment. */
+  grace_plan: GracePeriod[]
   /** Confirms on purpose a credit identical to a recent one. */
   allow_duplicate?: boolean
 }
@@ -100,6 +102,7 @@ export type SimulationPayload = Omit<CreditTerms, 'client_id'> & { client_id: nu
 export interface ScheduleRow {
   installment_number: number
   due_date: string
+  grace_type: GraceType
   opening_balance: string
   interest: string
   amortization: string
@@ -120,9 +123,8 @@ export interface Simulation {
   term_days: number
   installments_count: number
   payment_frequency_days: number
-  grace_type: GraceType
-  grace_days: number
-  late_monthly_rate_percent: string
+  grace_periods: number
+  late_annual_rate_percent: string
   schedule: ScheduleRow[]
 }
 
@@ -130,6 +132,7 @@ export interface Installment {
   id: number
   installment_number: number
   due_date: string
+  grace_type: GraceType
   opening_balance: string
   interest_amount: string
   amortization_amount: string
@@ -157,8 +160,7 @@ export interface Credit {
   periodic_rate_percent: string
   installments_count: number
   payment_frequency_days: number
-  grace_type: GraceType
-  grace_days: number
+  grace_periods: number
   total_interest: string
   total_payment: string
   outstanding_balance: string
@@ -177,7 +179,7 @@ export interface CreditDetail extends CreditListItem {
   client_dni: string
   client_credit_status: ClientCreditStatus
   installment_amount: string
-  late_monthly_rate_percent: string
+  late_annual_rate_percent: string
   overdue_amount: string
   total_due_today: string
   installments: Installment[]
@@ -333,8 +335,11 @@ export interface AppConfig {
   days_per_year: number
   money_decimals: number
   rate_percent_decimals: number
+  min_annual_rate: string
+  max_annual_rate: string
   default_annual_rate: string
   max_legal_annual_rate: string
-  late_monthly_rate_percent: string
+  late_annual_rate_percent: string
+  amount_decimals: number
   overdue_installments_to_block: number
 }

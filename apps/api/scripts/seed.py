@@ -33,9 +33,9 @@ from app.repositories import credits as credits_repo  # noqa: E402
 from app.schemas.client import ClientCreate  # noqa: E402
 from app.schemas.credit import CreditTerms  # noqa: E402
 from app.schemas.payment import PaymentCreate  # noqa: E402
-from app.services import balances, delinquency, finance  # noqa: E402  # noqa: E402
 from app.services import clients as clients_service
 from app.services import credits as credits_service  # noqa: E402
+from app.services import delinquency  # noqa: E402  # noqa: E402
 from app.services import payments as payments_service  # noqa: E402
 
 ADMIN_NAME = "Carlos Mendoza"
@@ -116,12 +116,8 @@ def pay_installment(
         i for i in credit.installments if i.installment_number == installment_number
     )
 
-    if amount is None:
-        outstanding = balances.outstanding_amount(installment)
-        late = finance.late_interest(outstanding, delinquency.days_late(installment, on))
-        due = outstanding + late
-    else:
-        due = Decimal(amount)
+    # Without an amount: owed + mora, in cents.
+    due = delinquency.payable(installment, on) if amount is None else Decimal(amount)
 
     payments_service.register(
         session,
@@ -144,7 +140,7 @@ def seed(session: Session) -> None:
         session, "71456238", "Maria", "Torres", "987 234 521", "Av. Los Jardines 245, Lima"
     )
     grant(
-        session, maria, amount="140.00", annual_rate="40.00",
+        session, maria, amount="140.00", annual_rate="25.00",
         starts_days_ago=2, term_days=14, installments=2, frequency_days=7,
     )
 
@@ -153,7 +149,7 @@ def seed(session: Session) -> None:
         session, "70128455", "Luis", "Herrera", "965 118 920", "Jr. Union 120, Lima"
     )
     luis_credit = grant(
-        session, luis, amount="100.00", annual_rate="40.00",
+        session, luis, amount="100.00", annual_rate="20.00",
         starts_days_ago=10, term_days=7, installments=1, frequency_days=7,
     )
     pay_installment(
@@ -166,7 +162,7 @@ def seed(session: Session) -> None:
         session, "72412982", "Andrea", "Flores", "912 455 885", "Calle Los Olivos 88, Lima"
     )
     andrea_credit = grant(
-        session, andrea, amount="120.00", annual_rate="40.00",
+        session, andrea, amount="120.00", annual_rate="30.00",
         starts_days_ago=20, term_days=14, installments=2, frequency_days=7,
     )
     pay_installment(
@@ -179,7 +175,7 @@ def seed(session: Session) -> None:
         session, "68934521", "Pedro", "Salazar", "945 782 310", "Av. Grau 410, Lima"
     )
     pedro_credit = grant(
-        session, pedro, amount="90.00", annual_rate="45.00",
+        session, pedro, amount="90.00", annual_rate="35.00",
         starts_days_ago=16, term_days=14, installments=2, frequency_days=7,
     )
     pay_installment(
@@ -191,7 +187,7 @@ def seed(session: Session) -> None:
         session, "73102845", "Marcela", "Diaz", "978 441 209", "Psje. Santa Rosa 12, Lima"
     )
     grant(
-        session, marcela, amount="60.00", annual_rate="35.00",
+        session, marcela, amount="60.00", annual_rate="15.00",
         starts_days_ago=8, term_days=7, installments=1, frequency_days=7,
     )
 
@@ -200,7 +196,7 @@ def seed(session: Session) -> None:
         session, "74589120", "Jorge", "Chavez", "923 887 145", "Av. Brasil 1520, Lima"
     )
     jorge_credit = grant(
-        session, jorge, amount="180.00", annual_rate="50.00",
+        session, jorge, amount="180.00", annual_rate="28.00",
         starts_days_ago=7, term_days=14, installments=2, frequency_days=7,
     )
     pay_installment(

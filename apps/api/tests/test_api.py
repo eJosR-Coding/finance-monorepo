@@ -16,7 +16,7 @@ def _terms(client_id: int, **overrides) -> dict:
     base = {
         "client_id": client_id,
         "amount": "140.00",
-        "annual_rate": "40.00",
+        "annual_rate": "25.00",
         "start_date": START,
         "term_days": 14,
         "installments_count": 2,
@@ -127,12 +127,12 @@ def test_simular_credito_devuelve_el_cronograma_frances(
     assert response.status_code == 200
     body = response.json()
 
-    assert body["periodic_rate"] == "0.006563965"
-    assert body["periodic_rate_percent"] == "0.6563965"
-    assert body["installment_amount"] == "70.69"
-    assert body["total_interest"] == "1.38"
-    assert body["total_payment"] == "141.38"
-    assert body["final_balance"] == "0.00"
+    assert body["periodic_rate"] == "0.004348329"
+    assert body["periodic_rate_percent"] == "0.4348329"
+    assert body["installment_amount"] == "70.4569047"
+    assert body["total_interest"] == "0.9138094"
+    assert body["total_payment"] == "140.9138094"
+    assert body["final_balance"] == "0.0000000"
     assert "tcea" not in body and "rate_type" not in body
 
     schedule = body["schedule"]
@@ -140,13 +140,15 @@ def test_simular_credito_devuelve_el_cronograma_frances(
     assert schedule[0] == {
         "installment_number": 1,
         "due_date": "2026-09-19",
-        "opening_balance": "140.00",
-        "interest": "0.92",
-        "amortization": "69.77",
-        "installment": "70.69",
-        "closing_balance": "70.23",
+        "grace_type": "none",
+        "opening_balance": "140.0000000",
+        "interest": "0.6087661",
+        "amortization": "69.8481386",
+        "installment": "70.4569047",
+        "closing_balance": "70.1518614",
     }
-    assert schedule[1]["closing_balance"] == "0.00"
+    assert schedule[1]["installment"] == "70.4569047"  # cuota constante
+    assert schedule[1]["closing_balance"] == "0.0000000"
 
 
 def test_simular_no_guarda_nada(auth_client: TestClient, client_id: int) -> None:
@@ -182,10 +184,10 @@ def test_crear_credito_persiste_las_cuotas(auth_client: TestClient, client_id: i
 
     assert credit["code"] == "CR-0001"
     assert credit["status"] == "active"
-    assert credit["outstanding_balance"] == "141.38"
+    assert credit["outstanding_balance"] == "140.9138094"
     assert len(credit["installments"]) == 2
     assert credit["installments"][0]["status"] == "pending"
-    assert credit["installments"][-1]["closing_balance"] == "0.00"
+    assert credit["installments"][-1]["closing_balance"] == "0.0000000"
 
     detail = auth_client.get(f"/api/credits/{credit['id']}").json()
     assert detail["installments"] == credit["installments"]
@@ -215,15 +217,17 @@ def test_pago_exacto_se_reparte_en_interes_y_capital(
 
     response = auth_client.post(
         f"/api/credits/{credit['id']}/payments",
-        json={"amount_received": "70.69", "payment_method": "yape", "payment_date": START},
+        json={"amount_received": "70.46", "payment_method": "yape", "payment_date": START},
     )
     assert response.status_code == 201
     result = response.json()
 
-    assert result["late_interest_amount"] == "0.00"
-    assert result["compensatory_interest_amount"] == "0.92"
-    assert result["principal_amount"] == "69.77"
-    assert result["remaining_balance"] == "70.69"
+    # S/ 70.46 is the constant installment in cents; the 0.0030953 above the
+    # exact 70.4569047 goes to principal and the installment is settled.
+    assert result["late_interest_amount"] == "0.0000000"
+    assert result["compensatory_interest_amount"] == "0.6087661"
+    assert result["principal_amount"] == "69.8512339"
+    assert result["remaining_balance"] == "70.4569047"
     assert result["credit_status"] == "active"
     assert result["allocations"][0]["installment_number"] == 1
 
@@ -241,13 +245,13 @@ def test_pago_parcial_deja_la_cuota_pendiente(auth_client: TestClient, client_id
     ).json()
 
     # Waterfall: interest first, whatever is left goes to principal.
-    assert result["compensatory_interest_amount"] == "0.92"
-    assert result["principal_amount"] == "29.08"
-    assert result["remaining_balance"] == "111.38"
+    assert result["compensatory_interest_amount"] == "0.6087661"
+    assert result["principal_amount"] == "29.3912339"
+    assert result["remaining_balance"] == "110.9138094"
 
     detail = auth_client.get(f"/api/credits/{credit['id']}").json()
     assert detail["installments"][0]["status"] == "pending"
-    assert detail["installments"][0]["outstanding_amount"] == "40.69"
+    assert detail["installments"][0]["outstanding_amount"] == "40.4569047"
 
 
 def test_cancelar_el_credito_lo_marca_como_pagado(
@@ -256,10 +260,10 @@ def test_cancelar_el_credito_lo_marca_como_pagado(
     credit = auth_client.post("/api/credits", json=_terms(client_id)).json()
     result = auth_client.post(
         f"/api/credits/{credit['id']}/payments",
-        json={"amount_received": "141.38", "payment_date": START},
+        json={"amount_received": "140.92", "payment_date": START},
     ).json()
 
-    assert result["remaining_balance"] == "0.00"
+    assert result["remaining_balance"] == "0.0000000"
     assert result["credit_status"] == "paid"
     assert len(result["allocations"]) == 2
 
@@ -276,19 +280,19 @@ def test_pago_mayor_a_la_deuda_es_rechazado(auth_client: TestClient, client_id: 
     assert response.status_code == 422
     body = response.json()
     assert body["code"] == "PAYMENT_EXCEEDS_DEBT"
-    assert body["details"]["max_amount"] == "141.38"
+    assert body["details"]["max_amount"] == "140.92"
 
 
 def test_preview_no_registra_el_pago(auth_client: TestClient, client_id: int) -> None:
     credit = auth_client.post("/api/credits", json=_terms(client_id)).json()
     preview = auth_client.post(
         f"/api/credits/{credit['id']}/payments/preview",
-        json={"amount_received": "70.69", "payment_date": START},
+        json={"amount_received": "70.46", "payment_date": START},
     ).json()
 
     assert preview["outcome"] == "exact"
-    assert preview["compensatory_interest_amount"] == "0.92"
-    assert preview["principal_amount"] == "69.77"
+    assert preview["compensatory_interest_amount"] == "0.6087661"
+    assert preview["principal_amount"] == "69.8512339"
     assert auth_client.get(f"/api/credits/{credit['id']}/payments").json() == []
 
 
@@ -296,12 +300,12 @@ def test_historial_de_pagos_del_credito(auth_client: TestClient, client_id: int)
     credit = auth_client.post("/api/credits", json=_terms(client_id)).json()
     auth_client.post(
         f"/api/credits/{credit['id']}/payments",
-        json={"amount_received": "70.69", "payment_date": START},
+        json={"amount_received": "70.46", "payment_date": START},
     )
     payments = auth_client.get(f"/api/credits/{credit['id']}/payments").json()
     assert len(payments) == 1
     assert payments[0]["payment_method"] == "cash"
-    assert payments[0]["remaining_balance"] == "70.69"
+    assert payments[0]["remaining_balance"] == "70.4569047"
 
 
 # ── Mora y bloqueo ─────────────────────────────────────────────────────────
@@ -382,7 +386,7 @@ def test_dashboard_resume_el_negocio(auth_client: TestClient, client_id: int) ->
 
     body = auth_client.get("/api/dashboard").json()
     assert body["active_credits"] == 1
-    assert body["outstanding_total"] == "141.38"
+    assert body["outstanding_total"] == "140.91"
     assert body["blocked_clients"] == 0
     assert len(body["upcoming_installments"]) == 2
     assert len(body["recent_credits"]) == 1
@@ -395,7 +399,10 @@ def test_config_expone_los_limites_del_producto(client: TestClient) -> None:
     assert body["max_term_days"] == 150
     assert body["days_per_year"] == 360
     assert body["currency"] == "PEN"
-    assert body["late_monthly_rate_percent"] == "2.00"
+    assert body["late_annual_rate_percent"] == "60.00"
+    assert body["min_annual_rate"] == "15.00"
+    assert body["max_annual_rate"] == "35.00"
+    assert body["amount_decimals"] == 7
 
 
 def test_detalle_del_cliente_trae_creditos_pagos_e_historial(
@@ -405,13 +412,13 @@ def test_detalle_del_cliente_trae_creditos_pagos_e_historial(
         "/api/credits", json=_terms(client_id, start_date=TODAY.isoformat())
     ).json()
     auth_client.post(
-        f"/api/credits/{credit['id']}/payments", json={"amount_received": "70.69"}
+        f"/api/credits/{credit['id']}/payments", json={"amount_received": "70.46"}
     )
 
     detail = auth_client.get(f"/api/clients/{client_id}").json()
     assert detail["active_credits"] == 1
-    assert detail["outstanding_balance"] == "70.69"
-    assert detail["total_paid"] == "70.69"
+    assert detail["outstanding_balance"] == "70.4569047"
+    assert detail["total_paid"] == "70.46"
     assert len(detail["credits"]) == 1
     assert len(detail["payments"]) == 1
     assert [item["type"] for item in detail["activity"]][-1] == "client_created"

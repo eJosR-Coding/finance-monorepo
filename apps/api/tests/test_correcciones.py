@@ -18,7 +18,7 @@ def _terms(client_id: int, **overrides) -> dict:
     base = {
         "client_id": client_id,
         "amount": "120.00",
-        "annual_rate": "40.00",
+        "annual_rate": "25.00",
         "start_date": TODAY.isoformat(),
         "term_days": 14,
         "installments_count": 2,
@@ -46,7 +46,7 @@ def test_simulacion_sin_tipo_de_tasa_ni_tcea(auth_client: TestClient, client_id:
     body = auth_client.post("/api/credits/simulate", json=_terms(client_id)).json()
     assert "rate_type" not in body
     assert "tcea" not in body
-    assert body["annual_rate"] == "40.00"
+    assert body["annual_rate"] == "25.00"
 
 
 def test_el_detalle_del_credito_no_trae_tcea(auth_client: TestClient, client_id: int) -> None:
@@ -107,7 +107,7 @@ def test_sin_frecuencia_se_asume_semanal(auth_client: TestClient, client_id: int
 def test_plazo_de_151_dias_es_rechazado() -> None:
     with pytest.raises(BusinessRuleError) as error:
         finance.build_schedule(
-            amount=Decimal("200.00"), annual_rate=Decimal("40.00"), start_date=TODAY,
+            amount=Decimal("200.00"), annual_rate=Decimal("25.00"), start_date=TODAY,
             term_days=151, installments_count=21, payment_frequency_days=7,
         )
     assert error.value.code == "TERM_ABOVE_MAX"
@@ -196,7 +196,9 @@ def test_el_cronograma_muestra_la_mora_de_cada_cuota(
     assert first["days_late"] == 13
     expected = finance.late_interest(Decimal(first["outstanding_amount"]), 13)
     assert Decimal(first["late_interest"]) == expected > 0
-    assert Decimal(first["total_due"]) == Decimal(first["outstanding_amount"]) + expected
+    # What to collect today: owed + mora, rounded to cents.
+    owed = Decimal(first["outstanding_amount"]) + expected
+    assert Decimal(first["total_due"]) == owed.quantize(Decimal("0.01"))
     assert second["days_late"] == 6 and Decimal(second["late_interest"]) > 0
 
     late_total = Decimal(first["late_interest"]) + Decimal(second["late_interest"])
@@ -204,14 +206,16 @@ def test_el_cronograma_muestra_la_mora_de_cada_cuota(
     assert detail["days_late"] == 13
     overdue = Decimal(first["outstanding_amount"]) + Decimal(second["outstanding_amount"])
     assert Decimal(detail["overdue_amount"]) == overdue
-    assert Decimal(detail["total_due_today"]) == overdue + late_total
+    assert Decimal(detail["total_due_today"]) == sum(
+        Decimal(i["total_due"]) for i in (first, second)
+    )
 
 
 def test_un_credito_al_dia_no_tiene_mora(auth_client: TestClient, client_id: int) -> None:
     credit = auth_client.post("/api/credits", json=_terms(client_id)).json()
     detail = auth_client.get(f"/api/credits/{credit['id']}").json()
-    assert detail["late_interest_due"] == "0.00"
-    assert all(i["late_interest"] == "0.00" for i in detail["installments"])
+    assert detail["late_interest_due"] == "0.0000000"
+    assert all(i["late_interest"] == "0.0000000" for i in detail["installments"])
 
 
 def test_la_mora_aparece_en_listados_ficha_y_dashboard(
@@ -227,8 +231,10 @@ def test_la_mora_aparece_en_listados_ficha_y_dashboard(
     assert client_row["late_interest_due"] == late
     assert auth_client.get(f"/api/clients/{client_id}").json()["late_interest_due"] == late
 
-    assert auth_client.get("/api/dashboard").json()["late_interest_total"] == late
-    assert auth_client.get("/api/overdue").json()["late_interest_total"] == late
+    # Dashboard totals are shown in cents.
+    in_cents = f"{Decimal(late).quantize(Decimal('0.01'))}"
+    assert auth_client.get("/api/dashboard").json()["late_interest_total"] == in_cents
+    assert auth_client.get("/api/overdue").json()["late_interest_total"] == in_cents
 
 
 def test_la_mora_cobrada_se_descuenta_de_la_pendiente(

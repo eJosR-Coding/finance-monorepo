@@ -39,11 +39,10 @@ erDiagram
         decimal_9 periodic_rate
         int installments_count
         int payment_frequency_days
-        enum grace_type
-        int grace_days
-        decimal_2 total_interest
-        decimal_2 total_payment
-        decimal_2 outstanding_balance
+        int grace_periods
+        decimal_7 total_interest
+        decimal_7 total_payment
+        decimal_7 outstanding_balance
         enum status
         datetime created_at
     }
@@ -52,11 +51,12 @@ erDiagram
         int credit_id FK
         int installment_number
         date due_date
-        decimal_2 opening_balance
-        decimal_2 interest_amount
-        decimal_2 amortization_amount
-        decimal_2 installment_amount
-        decimal_2 closing_balance
+        enum grace_type
+        decimal_7 opening_balance
+        decimal_7 interest_amount
+        decimal_7 amortization_amount
+        decimal_7 installment_amount
+        decimal_7 closing_balance
         enum status
     }
     PAYMENT {
@@ -65,10 +65,10 @@ erDiagram
         int installment_id FK
         date payment_date
         decimal_2 amount_received
-        decimal_2 late_interest_amount
-        decimal_2 compensatory_interest_amount
-        decimal_2 principal_amount
-        decimal_2 remaining_balance
+        decimal_7 late_interest_amount
+        decimal_7 compensatory_interest_amount
+        decimal_7 principal_amount
+        decimal_7 remaining_balance
         enum payment_method
         string notes
         datetime created_at
@@ -96,7 +96,7 @@ erDiagram
 | Entidad | Campo | Valores |
 | --- | --- | --- |
 | CLIENT | credit_status | `enabled`, `blocked` |
-| CREDIT | grace_type | `none`, `partial`, `total` |
+| INSTALLMENT | grace_type | `total` (T), `partial` (P), `none` (S) |
 | CREDIT | status | `active`, `paid`, `overdue` |
 | INSTALLMENT | status | `pending`, `paid`, `overdue` |
 | PAYMENT | payment_method | `cash`, `yape`, `plin`, `transfer` |

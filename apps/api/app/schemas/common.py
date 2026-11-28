@@ -13,7 +13,13 @@ Money = Annotated[
     Decimal,
     PlainSerializer(lambda v: f"{Decimal(v):.2f}", return_type=str, when_used="json"),
 ]
-"""Amount in soles, serialized with 2 decimals."""
+"""Amount in soles, serialized with 2 decimals (typed or collected money)."""
+
+Amount = Annotated[
+    Decimal,
+    PlainSerializer(lambda v: f"{Decimal(v):.7f}", return_type=str, when_used="json"),
+]
+"""Calculated amount in soles, serialized with 7 decimals."""
 
 Rate = Annotated[
     Decimal,

@@ -4,7 +4,7 @@ from datetime import date
 
 from pydantic import BaseModel
 
-from app.schemas.common import Money, Percent
+from app.schemas.common import Amount, Money, Percent
 
 
 class UpcomingInstallment(BaseModel):
@@ -57,8 +57,8 @@ class OverdueRow(BaseModel):
     credit_code: str
     due_date: date
     days_late: int
-    overdue_balance: Money
-    late_interest: Money
+    overdue_balance: Amount
+    late_interest: Amount
     credit_status: str
     last_payment_date: date | None
 
@@ -83,7 +83,10 @@ class ConfigResponse(BaseModel):
     days_per_year: int
     money_decimals: int
     rate_percent_decimals: int
+    min_annual_rate: Percent
+    max_annual_rate: Percent
     default_annual_rate: Percent
     max_legal_annual_rate: Percent
-    late_monthly_rate_percent: Percent
+    late_annual_rate_percent: Percent
+    amount_decimals: int
     overdue_installments_to_block: int
