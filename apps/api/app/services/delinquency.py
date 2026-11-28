@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core import clock
 from app.core.enums import ClientCreditStatus, CreditStatus, InstallmentStatus
-from app.core.money import ZERO_MONEY, money
+from app.core.money import ZERO_AMOUNT, amount7, money
 from app.models import Client, Credit, Installment
 from app.services import balances, finance
 
@@ -35,11 +35,16 @@ def late_interest_due(installment: Installment, on: date) -> Decimal:
     outstanding = balances.outstanding_amount(installment)
     accrued = finance.late_interest(outstanding, days_late(installment, on))
     already_charged = balances.late_interest_paid(installment)
-    return max(money(accrued - already_charged), ZERO_MONEY)
+    return max(amount7(accrued - already_charged), ZERO_AMOUNT)
+
+
+def payable(installment: Installment, on: date) -> Decimal:
+    """What to collect today to clear the installment, in cents: owed + mora."""
+    return money(balances.outstanding_amount(installment) + late_interest_due(installment, on))
 
 
 def credit_late_interest_due(credit: Credit, on: date) -> Decimal:
-    return money(sum((late_interest_due(i, on) for i in credit.installments), ZERO_MONEY))
+    return amount7(sum((late_interest_due(i, on) for i in credit.installments), ZERO_AMOUNT))
 
 
 def credit_days_late(credit: Credit, on: date) -> int:
@@ -80,7 +85,7 @@ def sync(session: Session, today: date | None = None) -> None:
         credit.outstanding_balance = balances.credit_outstanding(credit)
         if all_settled:
             credit.status = CreditStatus.paid
-            credit.outstanding_balance = ZERO_MONEY
+            credit.outstanding_balance = ZERO_AMOUNT
         elif has_overdue:
             credit.status = CreditStatus.overdue
         else:

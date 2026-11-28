@@ -34,8 +34,10 @@ class DecimalText(TypeDecorator[Decimal]):
         return Decimal(value)
 
 
-#: Amounts in soles (2 decimals).
+#: Amounts in soles typed or collected by people (2 decimals).
 MoneyColumn = DecimalText(2)
+#: Calculated amounts: schedule, balances, mora, payment split (7 decimals).
+AmountColumn = DecimalText(7)
 #: Effective rates as a decimal fraction; 9 decimals == 7 decimals in %.
 RateColumn = DecimalText(9)
 #: Annual rates written as a percentage (e.g. 40.00), 2 decimals.

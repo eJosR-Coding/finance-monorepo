@@ -24,13 +24,11 @@ def _terms(client_id: int, **overrides) -> dict:
     base = {
         "client_id": client_id,
         "amount": "140.00",
-        "annual_rate": "40.00",
+        "annual_rate": "25.00",
         "start_date": START.isoformat(),
         "term_days": 14,
         "installments_count": 2,
         "payment_frequency_days": 7,
-        "grace_type": "none",
-        "grace_days": 0,
     }
     return base | overrides
 
@@ -38,7 +36,7 @@ def _terms(client_id: int, **overrides) -> dict:
 def _schedule(**overrides) -> finance.Schedule:
     params = {
         "amount": Decimal("140.00"),
-        "annual_rate": Decimal("40.00"),
+        "annual_rate": Decimal("25.00"),
         "start_date": START,
         "term_days": 14,
         "installments_count": 2,
@@ -120,9 +118,8 @@ def test_catorce_cuotas_diarias_dentro_del_plazo() -> None:
     assert schedule.total_payment == Decimal("200.00") + schedule.total_interest
 
 
-@pytest.mark.usefixtures("no_legal_rate_cap")
-def test_tasa_altisima_pero_valida_sigue_cerrando_en_cero() -> None:
-    schedule = _schedule(annual_rate=Decimal("500.00"))
+def test_la_tea_maxima_de_35_sigue_cerrando_en_cero() -> None:
+    schedule = _schedule(annual_rate=Decimal("35.00"))
     assert schedule.total_interest > 0
     assert schedule.final_balance == Decimal("0.00")
 
@@ -172,7 +169,7 @@ def test_encadenar_dos_periodos_de_7_dias_equivale_al_de_14() -> None:
 
 
 @pytest.mark.usefixtures("no_legal_rate_cap")
-@pytest.mark.parametrize("annual", ["0.00", "12.00", "40.00", "60.00", "120.00"])
+@pytest.mark.parametrize("annual", ["15.00", "20.00", "25.00", "30.00", "35.00"])
 @pytest.mark.parametrize("installments", [1, 2, 7, 14])
 def test_el_valor_presente_del_cronograma_es_el_capital(annual: str, installments: int) -> None:
     """Verificacion independiente de la formula.
@@ -224,21 +221,25 @@ def test_varios_pagos_parciales_saldan_la_cuota_sin_perder_centimos(
     detail = auth_client.get(f"/api/credits/{credit_id}").json()
     first = detail["installments"][0]
     assert first["status"] == "pending"
-    assert first["paid_amount"] == "50.00"
-    assert first["outstanding_amount"] == "20.69"
+    assert first["paid_amount"] == "50.0000000"
+    assert first["outstanding_amount"] == "20.4569047"
+    assert first["total_due"] == "20.46"  # lo que se cobra, en centimos
 
-    # El remate exacto de lo que falta.
+    # El remate de lo que falta, en centimos.
     result = auth_client.post(
         f"/api/credits/{credit_id}/payments",
-        json={"amount_received": "20.69", "payment_date": START.isoformat()},
+        json={"amount_received": "20.46", "payment_date": START.isoformat()},
     ).json()
 
     detail = auth_client.get(f"/api/credits/{credit_id}").json()
     first = detail["installments"][0]
     assert first["status"] == "paid"
-    assert first["outstanding_amount"] == "0.00"
-    assert first["paid_amount"] == first["installment_amount"]
-    assert result["remaining_balance"] == "70.69"
+    assert first["outstanding_amount"] == "0.0000000"
+    # Se cobraron 70.46 por una cuota de 70.4569047: menos de medio centimo de diferencia.
+    assert abs(Decimal(first["paid_amount"]) - Decimal(first["installment_amount"])) < Decimal(
+        "0.005"
+    )
+    assert result["remaining_balance"] == "70.4569047"
 
 
 def test_la_suma_de_los_pagos_iguala_el_total_a_pagar(
@@ -248,13 +249,20 @@ def test_la_suma_de_los_pagos_iguala_el_total_a_pagar(
     credit = _credit(auth_client, client_id)
     credit_id = credit["id"]
     total = Decimal(credit["total_payment"])
+    # Cada cuota se cobra redondeada al centimo.
+    payable = sum(
+        Decimal(i["installment_amount"]).quantize(Decimal("0.01"))
+        for i in credit["installments"]
+    )
 
     collected = Decimal("0.00")
     for _ in range(20):
         detail = auth_client.get(f"/api/credits/{credit_id}").json()
         if detail["status"] == "paid":
             break
-        pending = Decimal(detail["outstanding_balance"])
+        pending = sum(
+            Decimal(i["total_due"]) for i in detail["installments"] if i["status"] != "paid"
+        )
         chunk = min(Decimal("15.00"), pending)
         response = auth_client.post(
             f"/api/credits/{credit_id}/payments",
@@ -269,22 +277,23 @@ def test_la_suma_de_los_pagos_iguala_el_total_a_pagar(
         assert response.status_code == 201, response.text
         collected += chunk
 
-    assert collected == total
+    assert collected == payable
+    assert abs(collected - total) < Decimal("0.005") * len(credit["installments"])
     detail = auth_client.get(f"/api/credits/{credit_id}").json()
     assert detail["status"] == "paid"
-    assert detail["outstanding_balance"] == "0.00"
-    assert all(i["outstanding_amount"] == "0.00" for i in detail["installments"])
+    assert detail["outstanding_balance"] == "0.0000000"
+    assert all(i["outstanding_amount"] == "0.0000000" for i in detail["installments"])
 
 
 def test_pagar_un_centimo_de_mas_es_rechazado(auth_client: TestClient, client_id: int) -> None:
     credit = _credit(auth_client, client_id)
     response = auth_client.post(
         f"/api/credits/{credit['id']}/payments",
-        json={"amount_received": "141.39", "payment_date": START.isoformat()},
+        json={"amount_received": "140.93", "payment_date": START.isoformat()},
     )
     assert response.status_code == 422
     assert response.json()["code"] == "PAYMENT_EXCEEDS_DEBT"
-    assert response.json()["details"]["max_amount"] == "141.38"
+    assert response.json()["details"]["max_amount"] == "140.92"
 
 
 def test_pago_de_cero_es_rechazado(auth_client: TestClient, client_id: int) -> None:
@@ -301,7 +310,7 @@ def test_no_se_puede_pagar_un_credito_ya_cancelado(
     credit = _credit(auth_client, client_id)
     auth_client.post(
         f"/api/credits/{credit['id']}/payments",
-        json={"amount_received": "141.38", "payment_date": START.isoformat()},
+        json={"amount_received": "140.92", "payment_date": START.isoformat()},
     )
     response = auth_client.post(
         f"/api/credits/{credit['id']}/payments", json={"amount_received": "10.00"}
@@ -332,9 +341,9 @@ def test_pagar_el_mismo_dia_del_vencimiento_no_genera_mora(
 
     preview = auth_client.post(
         f"/api/credits/{credit['id']}/payments/preview",
-        json={"amount_received": first["installment_amount"]},
+        json={"amount_received": first["total_due"]},
     ).json()
-    assert preview["late_interest_amount"] == "0.00"
+    assert preview["late_interest_amount"] == "0.0000000"
     assert preview["outcome"] == "exact"
 
 
@@ -432,7 +441,7 @@ def test_la_cuota_recorre_pendiente_vencida_y_pagada(
     detail = auth_client.get(f"/api/credits/{overdue['id']}").json()
     assert detail["status"] == "paid"
     assert all(i["status"] == "paid" for i in detail["installments"])
-    assert detail["outstanding_balance"] == "0.00"
+    assert detail["outstanding_balance"] == "0.0000000"
 
 
 def test_el_cliente_se_bloquea_y_se_desbloquea_solo(
@@ -498,7 +507,10 @@ def test_pagar_solo_la_cuota_vencida_desbloquea_aunque_queden_cuotas_futuras(
         ({"installments_count": 3, "payment_frequency_days": 7}, "SCHEDULE_EXCEEDS_TERM"),
         ({"payment_frequency_days": 0}, "VALIDATION_ERROR"),
         ({"annual_rate": "-5.00"}, "VALIDATION_ERROR"),
-        ({"grace_type": "partial", "grace_days": 0}, "GRACE_INVALID"),
+        ({"installments_count": 2, "grace_plan": ["total", "partial"]}, "GRACE_TOO_LONG"),
+        ({"grace_plan": ["none"]}, "GRACE_INVALID"),
+        ({"annual_rate": "14.99"}, "RATE_OUT_OF_RANGE"),
+        ({"annual_rate": "35.01"}, "RATE_OUT_OF_RANGE"),
     ],
 )
 def test_la_api_rechaza_condiciones_invalidas(
@@ -580,7 +592,7 @@ def test_los_pagos_no_se_cruzan_entre_creditos(
 
     auth_client.post(
         f"/api/credits/{first['id']}/payments",
-        json={"amount_received": "70.69", "payment_date": START.isoformat()},
+        json={"amount_received": "70.46", "payment_date": START.isoformat()},
     )
 
     assert len(auth_client.get(f"/api/credits/{first['id']}/payments").json()) == 1
@@ -596,7 +608,7 @@ def test_los_datos_sobreviven_a_recargar(auth_client: TestClient, client_id: int
     credit = _credit(auth_client, client_id)
     auth_client.post(
         f"/api/credits/{credit['id']}/payments",
-        json={"amount_received": "70.69", "payment_date": START.isoformat()},
+        json={"amount_received": "70.46", "payment_date": START.isoformat()},
     )
 
     first_read = auth_client.get(f"/api/credits/{credit['id']}").json()
@@ -665,7 +677,7 @@ def test_reenviar_el_mismo_pago_no_cobra_dos_veces(
     """El bug caro: sin esta guarda el credito quedaba pagado sin recibir la plata."""
     credit = _credit(auth_client, client_id)
     payment = {
-        "amount_received": "70.69",
+        "amount_received": "70.46",
         "payment_date": START.isoformat(),
         "payment_method": "cash",
     }
@@ -681,7 +693,7 @@ def test_reenviar_el_mismo_pago_no_cobra_dos_veces(
     assert len(payments) == 1
 
     detail = auth_client.get(f"/api/credits/{credit['id']}").json()
-    assert detail["outstanding_balance"] == "70.69"
+    assert detail["outstanding_balance"] == "70.4569047"
     assert detail["status"] == "active"
     assert detail["installments"][1]["status"] == "pending"
 
@@ -692,7 +704,7 @@ def test_se_puede_registrar_un_pago_identico_confirmando(
     """Un cliente si puede pagar dos veces el mismo monto el mismo dia."""
     credit = _credit(auth_client, client_id)
     payment = {
-        "amount_received": "70.69",
+        "amount_received": "70.46",
         "payment_date": START.isoformat(),
         "payment_method": "cash",
     }
@@ -741,7 +753,7 @@ def test_las_lecturas_y_la_simulacion_son_idempotentes(
         ).json()
         auth_client.post("/api/credits/simulate", json=_terms(client_id))
         auth_client.post(
-            f"/api/credits/{credit['id']}/payments/preview", json={"amount_received": "70.69"}
+            f"/api/credits/{credit['id']}/payments/preview", json={"amount_received": "70.46"}
         )
 
     assert auth_client.get("/api/credits").json()["total"] == 1
@@ -772,7 +784,7 @@ def test_cobrar_dos_cuotas_seguidas_no_es_un_duplicado(
     first, second = detail["installments"][0], detail["installments"][1]
 
     base = {
-        "amount_received": "70.69",
+        "amount_received": "70.46",
         "payment_date": START.isoformat(),
         "payment_method": "cash",
     }

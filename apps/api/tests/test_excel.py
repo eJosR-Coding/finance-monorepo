@@ -59,6 +59,7 @@ def _engine(case: AcademicCase):
         term_days=case.term_days,
         installments_count=case.installments_count,
         payment_frequency_days=case.payment_frequency_days,
+        grace_plan=case.grace_plan,
     )
 
 
@@ -86,13 +87,15 @@ def test_el_excel_reproduce_el_cronograma_fila_por_fila(
     schedule = _engine(case)
     sheet = recalculated[case.key.replace("caso-", "Caso ")]
 
+    letters = {"total": "T", "partial": "P", "none": "S"}
     for index, row in enumerate(schedule.rows):
         excel_row = 18 + index
-        assert _cell(sheet, f"C{excel_row}") == row.opening_balance
-        assert _cell(sheet, f"D{excel_row}") == row.interest_amount
-        assert _cell(sheet, f"E{excel_row}") == row.amortization_amount
-        assert _cell(sheet, f"F{excel_row}") == row.installment_amount
-        assert _cell(sheet, f"G{excel_row}") == row.closing_balance
+        assert sheet[f"C{excel_row}"].value == letters[row.grace.value]
+        assert _cell(sheet, f"D{excel_row}") == row.opening_balance
+        assert _cell(sheet, f"E{excel_row}") == row.interest_amount
+        assert _cell(sheet, f"F{excel_row}") == row.amortization_amount
+        assert _cell(sheet, f"G{excel_row}") == row.installment_amount
+        assert _cell(sheet, f"H{excel_row}") == row.closing_balance
 
 
 @pytest.mark.parametrize("case", ACADEMIC_CASES, ids=lambda c: c.key)
@@ -114,15 +117,16 @@ def test_el_saldo_final_en_excel_es_exactamente_cero(recalculated) -> None:
         schedule = _engine(case)
         sheet = recalculated[case.key.replace("caso-", "Caso ")]
         last_row = 18 + len(schedule.rows) - 1
-        assert _cell(sheet, f"G{last_row}") == Decimal("0")
+        assert _cell(sheet, f"H{last_row}") == Decimal("0")
 
 
 def test_el_simulador_libre_calcula_el_caso_de_la_demo(recalculated) -> None:
-    """S/ 140.00, TEA 40 %, 2 cuotas cada 7 dias: el credito que se muestra en vivo."""
+    """S/ 200.00, TEA 25 %, 4 semanas: gracia total, gracia parcial y 2 cuotas."""
     sheet = recalculated["Simulador libre"]
-    assert _cell(sheet, "B12") == Decimal("0.006563965")
-    assert _cell(sheet, "B13") == Decimal("70.69")
-    assert _cell(sheet, "B15") == Decimal("141.38")
-    assert _cell(sheet, "G19") == Decimal("0")
-    # Con n = 2, las filas 3 a 14 se ocultan solas.
-    assert sheet["C20"].value in (None, "")
+    assert _cell(sheet, "B11") == Decimal("2")
+    assert _cell(sheet, "B12") == Decimal("0.004348329")
+    assert _cell(sheet, "B13") == Decimal("101.0903922")
+    assert _cell(sheet, "B15") == Decimal("203.0542318")
+    assert _cell(sheet, "H21") == Decimal("0")
+    # Con n = 4, las filas de la 5 en adelante se ocultan solas.
+    assert sheet["D22"].value in (None, "")

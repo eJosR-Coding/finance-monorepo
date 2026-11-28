@@ -1,15 +1,21 @@
-"""Financial engine: rate conversion, French method and late interest.
+"""Financial engine: TEA conversion, French method with a grace plan, late interest.
 
 Pure module: knows nothing about the database or FastAPI. Numbers and dates in,
 a schedule out. This is the ONLY place in the project where financial formulas
 are computed - the frontend never re-derives them.
 
 Conventions:
-  * 360-day financial year.
-  * Rates as a decimal fraction with 9 decimals (== 7 decimals as a percentage).
-  * Amounts as 2-decimal Decimals, rounded at each period close, never earlier.
+  * 360-day financial year; installments every `payment_frequency_days` days.
+  * Only effective annual rates (TEA), between the configured minimum and maximum.
+  * Every amount is calculated and stored with 7 decimals. Rates are kept as a
+    decimal fraction with 9 decimals (== 7 decimals as a percentage). Two
+    decimals are only for showing and for collecting money (cents).
+  * The French installment is constant: every non-grace period pays exactly the
+    same amount. The last period's interest absorbs the 7th-decimal residue so
+    the balance closes at exactly 0.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, getcontext
@@ -18,7 +24,8 @@ from app.core.config import settings
 from app.core.enums import GraceType
 from app.core.errors import BusinessRuleError
 from app.core.money import (
-    ZERO_MONEY,
+    ZERO_AMOUNT,
+    amount7,
     decimal_places,
     money,
     percent_to_decimal,
@@ -42,8 +49,7 @@ def periodic_rate(annual_rate_percent: Decimal, days: int) -> Decimal:
 
         i_d = (1 + TEA)^(d/360) - 1
 
-    `annual_rate_percent` arrives as a percentage (40.00 == 40 %). The product
-    only works with effective annual rates (TEA): there is no nominal rate.
+    `annual_rate_percent` arrives as a percentage (25.00 == 25 %).
     """
     if days <= 0:
         raise BusinessRuleError(
@@ -59,12 +65,17 @@ def periodic_rate(annual_rate_percent: Decimal, days: int) -> Decimal:
     return rate((ONE + annual) ** factor - ONE)
 
 
-def validate_legal_rate(annual_rate_percent: Decimal) -> None:
-    """RN-08: the agreed TEA may not exceed the BCRP maximum in force.
-
-    The cap is a setting, never a constant baked into the logic: the BCRP
-    republishes it every six months (Ley 29571, art. 94).
-    """
+def validate_rate(annual_rate_percent: Decimal) -> None:
+    """The agreed TEA must sit inside the product range and under the legal cap."""
+    low, high = settings.min_annual_rate, settings.max_annual_rate
+    if annual_rate_percent < low or annual_rate_percent > high:
+        raise BusinessRuleError(
+            "RATE_OUT_OF_RANGE",
+            f"La TEA debe estar entre {low:.2f} % y {high:.2f} %.",
+            min_annual_rate=f"{low:.2f}",
+            max_annual_rate=f"{high:.2f}",
+        )
+    # RN-08: never above the BCRP maximum in force (Ley 29571, art. 94).
     cap = settings.max_legal_annual_rate
     if annual_rate_percent > cap:
         raise BusinessRuleError(
@@ -77,20 +88,21 @@ def validate_legal_rate(annual_rate_percent: Decimal) -> None:
 
 
 def late_interest(overdue_amount: Decimal, days_late: int) -> Decimal:
-    """Late interest on the overdue outstanding amount.
+    """Late interest (mora) on the overdue amount, 7 decimals.
 
-    Applies the configured monthly late rate (TEM), prorated over the days
-    late:  i = (1 + TEM)^(days/30) - 1
+    Applies the moratory TEA prorated over the days late on a 360-day year:
+
+        mora = overdue * [ (1 + TEA_mora)^(days/360) - 1 ]
     """
     if days_late <= 0 or overdue_amount <= 0:
-        return ZERO_MONEY
-    exponent = Decimal(days_late) / Decimal(settings.late_rate_base_days)
-    factor = (ONE + settings.late_monthly_rate) ** exponent - ONE
-    return money(overdue_amount * factor)
+        return ZERO_AMOUNT
+    exponent = Decimal(days_late) / Decimal(settings.days_per_year)
+    factor = (ONE + settings.late_annual_rate) ** exponent - ONE
+    return amount7(overdue_amount * factor)
 
 
 # ══════════════════════════════════════════════════════════════════════════
-# Schedule (French method)
+# Schedule (French method + grace plan)
 # ══════════════════════════════════════════════════════════════════════════
 
 
@@ -98,6 +110,7 @@ def late_interest(overdue_amount: Decimal, days_late: int) -> Decimal:
 class ScheduleRow:
     installment_number: int
     due_date: date
+    grace: GraceType  # total (T), partial (P) or none (S)
     opening_balance: Decimal
     interest_amount: Decimal
     amortization_amount: Decimal
@@ -108,18 +121,19 @@ class ScheduleRow:
 @dataclass(frozen=True)
 class Schedule:
     amount: Decimal  # requested principal
-    financed_principal: Decimal  # principal the French block is actually built on
+    financed_principal: Decimal  # balance the French block is built on (after grace)
     annual_rate: Decimal  # TEA in %, exactly as the user typed it
     periodic_rate: Decimal  # decimal fraction, 9 dp
     periodic_rate_percent: Decimal  # same value as %, 7 dp
-    installment_amount: Decimal  # constant installment of the French block
+    grace_periods: int
+    installment_amount: Decimal  # constant French installment, 7 dp
     total_interest: Decimal
     total_payment: Decimal
     rows: tuple[ScheduleRow, ...]
 
     @property
     def final_balance(self) -> Decimal:
-        return self.rows[-1].closing_balance if self.rows else ZERO_MONEY
+        return self.rows[-1].closing_balance if self.rows else ZERO_AMOUNT
 
 
 def french_installment(principal: Decimal, periodic: Decimal, periods: int) -> Decimal:
@@ -147,104 +161,89 @@ def build_schedule(
     term_days: int,
     installments_count: int,
     payment_frequency_days: int,
-    grace_type: GraceType = GraceType.none,
-    grace_days: int = 0,
+    grace_plan: Sequence[GraceType] = (),
 ) -> Schedule:
-    """Build a credit's full schedule.
+    """Build a credit's full schedule, one row per period.
 
-    Grace period:
-      * `none`    - installments start at start_date + frequency.
-      * `partial` - the grace interest is charged as one extra interest-only
-        installment (#1); principal is untouched and the French block follows.
-      * `total`   - the grace interest capitalizes into the principal and the
-        French block runs on that larger principal, with dates pushed out.
+    `installments_count` is the total number of periods, grace included.
+    `grace_plan` marks the first periods, in order:
+      * total   (T) - nothing is paid; the period's interest capitalizes.
+      * partial (P) - only the period's interest is paid; the balance stays.
+    Every period after the plan is a regular (S) one: the French installment is
+    computed once, on the balance left by the grace, over the periods that
+    remain - and stays constant until the end.
     """
+    plan = tuple(grace_plan)
     validate_terms(
         amount=amount,
         term_days=term_days,
         installments_count=installments_count,
         payment_frequency_days=payment_frequency_days,
         annual_rate=annual_rate,
-        grace_type=grace_type,
-        grace_days=grace_days,
+        grace_plan=plan,
     )
-    validate_legal_rate(annual_rate)
+    validate_rate(annual_rate)
 
-    effective_grace_days = grace_days if grace_type is not GraceType.none else 0
     periodic = periodic_rate(annual_rate, payment_frequency_days)
-
     rows: list[ScheduleRow] = []
-    number = 0
-    principal = amount
-    first_due = start_date + timedelta(days=effective_grace_days)
+    balance = amount7(amount)
+    installment = ZERO_AMOUNT
+    financed = balance
+    regular_periods = installments_count - len(plan)
 
-    if effective_grace_days > 0:
-        grace_rate = periodic_rate(annual_rate, effective_grace_days)
-        grace_interest = money(amount * grace_rate)
-        if grace_type is GraceType.partial:
-            # Interest-only installment: the balance does not budge.
-            number += 1
-            rows.append(
-                ScheduleRow(
-                    installment_number=number,
-                    due_date=first_due,
-                    opening_balance=amount,
-                    interest_amount=grace_interest,
-                    amortization_amount=ZERO_MONEY,
-                    installment_amount=grace_interest,
-                    closing_balance=amount,
-                )
-            )
-        else:  # GraceType.total - interest gets capitalized
-            principal = money(amount + grace_interest)
+    for number in range(1, installments_count + 1):
+        due_date = start_date + timedelta(days=payment_frequency_days * number)
+        grace = plan[number - 1] if number <= len(plan) else GraceType.none
+        interest = amount7(balance * periodic)
 
-    # French block.
-    exact_installment = french_installment(principal, periodic, installments_count)
-    constant_installment = money(exact_installment)
+        if grace is GraceType.total:
+            # Nothing is paid: the interest joins the balance.
+            closing = amount7(balance + interest)
+            rows.append(ScheduleRow(number, due_date, grace, balance, interest,
+                                    ZERO_AMOUNT, ZERO_AMOUNT, closing))
+            balance = closing
+            continue
+        if grace is GraceType.partial:
+            # Only the interest is paid: the balance does not move.
+            rows.append(ScheduleRow(number, due_date, grace, balance, interest,
+                                    ZERO_AMOUNT, interest, balance))
+            continue
 
-    balance = principal
-    for period in range(1, installments_count + 1):
-        number += 1
-        due_date = first_due + timedelta(days=payment_frequency_days * period)
-        interest = money(balance * periodic)
-        is_last = period == installments_count
-        if is_last:
-            # Last installment eats the rounding residue so the balance lands on 0.00.
+        if installment == ZERO_AMOUNT:
+            # First regular period: the constant installment is fixed here,
+            # on whatever the grace left, over the periods that remain.
+            financed = balance
+            installment = amount7(french_installment(balance, periodic, regular_periods))
+
+        if number == installments_count:
+            # Last period: amortize the whole balance. The constant installment is
+            # kept; the 7th-decimal residue goes to this period's interest.
             amortization = balance
-            installment = money(interest + amortization)
+            interest = amount7(installment - amortization)
         else:
-            amortization = money(constant_installment - interest)
-            installment = constant_installment
+            amortization = amount7(installment - interest)
             if amortization <= 0:
                 raise BusinessRuleError(
                     "INSTALLMENT_BELOW_INTEREST",
                     "La cuota calculada no alcanza a cubrir el interes del periodo. "
                     "Revisa la tasa o el numero de cuotas.",
                 )
-        closing = money(balance - amortization)
-        rows.append(
-            ScheduleRow(
-                installment_number=number,
-                due_date=due_date,
-                opening_balance=balance,
-                interest_amount=interest,
-                amortization_amount=amortization,
-                installment_amount=installment,
-                closing_balance=closing,
-            )
-        )
+        closing = amount7(balance - amortization)
+        rows.append(ScheduleRow(number, due_date, grace, balance, interest,
+                                amortization, installment, closing))
         balance = closing
 
-    total_interest = money(sum((row.interest_amount for row in rows), ZERO_MONEY))
-    total_payment = money(sum((row.installment_amount for row in rows), ZERO_MONEY))
+    total_interest = amount7(sum((row.interest_amount for row in rows), ZERO_AMOUNT))
+    total_payment = amount7(sum((row.installment_amount for row in rows), ZERO_AMOUNT))
 
     return Schedule(
         amount=money(amount),
-        financed_principal=money(principal),
+        financed_principal=financed,
         annual_rate=Decimal(annual_rate).quantize(Decimal("0.01")),
         periodic_rate=periodic,
         periodic_rate_percent=rate_percent(periodic),
-        installment_amount=constant_installment,
+        grace_periods=len(plan),
+        installment_amount=installment,
         total_interest=total_interest,
         total_payment=total_payment,
         rows=tuple(rows),
@@ -263,8 +262,7 @@ def validate_terms(
     installments_count: int,
     payment_frequency_days: int,
     annual_rate: Decimal,
-    grace_type: GraceType = GraceType.none,
-    grace_days: int = 0,
+    grace_plan: Sequence[GraceType] = (),
 ) -> None:
     """Enforce the product limits. Raises BusinessRuleError with a ready message."""
     symbol = settings.currency_symbol
@@ -303,24 +301,23 @@ def validate_terms(
         )
     if annual_rate < 0:
         raise BusinessRuleError("RATE_NEGATIVE", "La TEA no puede ser negativa.")
-    if grace_days < 0:
-        raise BusinessRuleError("GRACE_INVALID", "Los dias de gracia no pueden ser negativos.")
-    if grace_type is GraceType.none and grace_days > 0:
+    if any(g not in (GraceType.total, GraceType.partial) for g in grace_plan):
         raise BusinessRuleError(
-            "GRACE_INVALID", "Indicaste dias de gracia pero el tipo de gracia es 'sin gracia'."
+            "GRACE_INVALID", "Cada periodo de gracia debe ser total o parcial."
         )
-    if grace_type is not GraceType.none and grace_days < 1:
+    if len(grace_plan) >= installments_count:
         raise BusinessRuleError(
-            "GRACE_INVALID", "El periodo de gracia debe tener al menos 1 dia."
+            "GRACE_TOO_LONG",
+            "El plan de gracia debe dejar al menos 1 cuota normal para amortizar el capital.",
+            max_grace_periods=installments_count - 1,
         )
 
-    effective_grace = grace_days if grace_type is not GraceType.none else 0
-    last_day = effective_grace + installments_count * payment_frequency_days
+    last_day = installments_count * payment_frequency_days
     if last_day > term_days:
         raise BusinessRuleError(
             "SCHEDULE_EXCEEDS_TERM",
             f"El cronograma termina en {last_day} dias y el plazo pactado es de "
-            f"{term_days} dias. Ajusta el numero de cuotas o la frecuencia.",
+            f"{term_days} dias. Ajusta el numero de cuotas.",
             last_day=last_day,
             term_days=term_days,
         )

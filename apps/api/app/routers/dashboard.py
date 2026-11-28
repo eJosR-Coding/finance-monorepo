@@ -35,8 +35,11 @@ def config() -> ConfigResponse:
         days_per_year=settings.days_per_year,
         money_decimals=settings.money_decimals,
         rate_percent_decimals=settings.rate_percent_decimals,
+        min_annual_rate=settings.min_annual_rate,
+        max_annual_rate=settings.max_annual_rate,
         default_annual_rate=settings.default_annual_rate,
         max_legal_annual_rate=settings.max_legal_annual_rate,
-        late_monthly_rate_percent=settings.late_monthly_rate * 100,
+        late_annual_rate_percent=settings.late_annual_rate * 100,
+        amount_decimals=settings.amount_decimals,
         overdue_installments_to_block=settings.overdue_installments_to_block,
     )

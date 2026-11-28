@@ -57,11 +57,14 @@ class Settings(BaseSettings):
     min_term_days: int = 1
     days_per_year: int = 360  # academic financial year
     money_decimals: int = 2
+    amount_decimals: int = 7  # every calculation
     rate_decimals: int = 9  # decimal fraction; that's 7 decimals once shown as %
     rate_percent_decimals: int = 7
 
-    # Prefilled TEA on the new-credit form; the user can still change it.
-    default_annual_rate: Decimal = Decimal("40.00")
+    # Allowed TEA range (%), and the value prefilled on the new-credit form.
+    min_annual_rate: Decimal = Decimal("15.00")
+    max_annual_rate: Decimal = Decimal("35.00")
+    default_annual_rate: Decimal = Decimal("25.00")
 
     # RN-08: BCRP maximum conventional compensatory rate (effective annual, %).
     # For operations between parties outside the financial system it equals the
@@ -70,11 +73,10 @@ class Settings(BaseSettings):
     # (PRESTAMEAMI_MAX_LEGAL_ANNUAL_RATE), never a constant in the formulas.
     max_legal_annual_rate: Decimal = Decimal("114.13")
 
-    # Late-payment rate: 2% monthly (TEM). Deliberately NOT an ERD column — it is
-    # a system-wide parameter, same for every credit. Prorated over days late on
-    # a 30-day base.
-    late_monthly_rate: Decimal = Decimal("0.02")
-    late_rate_base_days: int = 30
+    # Late-payment rate: moratory TEA of 60 %, the same for every credit (a
+    # system parameter, not an ERD column). Prorated over the days late on the
+    # 360-day year: mora = overdue * [(1 + 0.60)^(days/360) - 1].
+    late_annual_rate: Decimal = Decimal("0.60")
 
     # How many overdue installments it takes to block a client.
     overdue_installments_to_block: int = 1

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.core.enums import ClientCreditStatus, CreditStatus
 from app.core.errors import ConflictError, NotFoundError
-from app.core.money import ZERO_MONEY, money
+from app.core.money import ZERO_AMOUNT, ZERO_MONEY, amount7, money
 from app.models import Client
 from app.repositories import clients as clients_repo
 from app.repositories import payments as payments_repo
@@ -24,14 +24,14 @@ from app.services import credits as credits_service
 
 def _outstanding(client: Client) -> Decimal:
     """What this client still owes across every open credit."""
-    return money(
+    return amount7(
         sum(
             (
                 balances.credit_outstanding(c)
                 for c in client.credits
                 if c.status != CreditStatus.paid
             ),
-            ZERO_MONEY,
+            ZERO_AMOUNT,
         )
     )
 
@@ -62,13 +62,13 @@ def to_list_item(client: Client) -> ClientListItem:
         updated_at=client.updated_at,
         active_credits=_active_credits(client),
         outstanding_balance=_outstanding(client),
-        late_interest_due=money(
+        late_interest_due=amount7(
             sum(
                 (
                     delinquency.credit_late_interest_due(credit, clock.today())
                     for credit in client.credits
                 ),
-                ZERO_MONEY,
+                ZERO_AMOUNT,
             )
         ),
         last_movement_at=_last_movement(client),

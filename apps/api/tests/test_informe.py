@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.enums import CreditStatus, GraceType, UserStatus
+from app.core.enums import CreditStatus, UserStatus
 from app.core.errors import BusinessRuleError
 from app.models import Client, Credit, Payment, User
 from app.services import finance
@@ -31,27 +31,25 @@ def _schedule(annual: str, frequency: int = 7):
         term_days=14,
         installments_count=14 // frequency,
         payment_frequency_days=frequency,
-        grace_type=GraceType.none,
     )
 
 
 # ── RN-08: tasa maxima legal del BCRP ──────────────────────────────────────
 
 
-def test_tea_igual_al_tope_legal_se_acepta() -> None:
-    assert _schedule(str(CAP)).final_balance == Decimal("0.00")
+def test_el_rango_de_tea_queda_bajo_el_tope_legal() -> None:
+    """15 % a 35 % esta por debajo del tope del BCRP: el rango ya cumple RN-08."""
+    assert settings.max_annual_rate <= CAP
+    assert _schedule(str(settings.max_annual_rate)).final_balance == Decimal("0")
 
 
-def test_tea_por_encima_del_tope_legal_se_rechaza() -> None:
-    with pytest.raises(BusinessRuleError) as error:
-        _schedule(str(CAP + Decimal("0.01")))
-    assert error.value.code == "RATE_ABOVE_LEGAL_MAX"
-
-
-def test_el_tope_es_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_si_el_tope_legal_baja_tambien_se_aplica(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El tope es configurable: si el BCRP lo fijara en 30 %, una TEA de 31 % no pasa."""
     monkeypatch.setattr(settings, "max_legal_annual_rate", Decimal("30.00"))
-    with pytest.raises(BusinessRuleError):
-        _schedule("40.00")
+    assert _schedule("30.00").final_balance == Decimal("0")
+    with pytest.raises(BusinessRuleError) as error:
+        _schedule("31.00")
+    assert error.value.code == "RATE_ABOVE_LEGAL_MAX"
 
 
 def test_la_api_rechaza_la_simulacion_sobre_el_tope(
@@ -71,8 +69,8 @@ def test_la_api_rechaza_la_simulacion_sobre_el_tope(
     )
     assert response.status_code == 422
     body = response.json()
-    assert body["code"] == "RATE_ABOVE_LEGAL_MAX"
-    assert body["details"]["max_legal_annual_rate"] == str(CAP)
+    assert body["code"] == "RATE_OUT_OF_RANGE"
+    assert body["details"] == {"min_annual_rate": "15.00", "max_annual_rate": "35.00"}
 
 
 def test_config_expone_el_tope_legal(client: TestClient) -> None:
@@ -153,7 +151,7 @@ def test_dashboard_cuenta_clientes_activos_y_creditos_vencidos(
     terms = {
         "client_id": client_id,
         "amount": "100.00",
-        "annual_rate": "40.00",
+        "annual_rate": "25.00",
         "start_date": "2026-08-01",  # vencido respecto de TODAY
         "term_days": 14,
         "installments_count": 2,
@@ -174,12 +172,11 @@ def _raw_credit(client_id: int, **overrides) -> Credit:
         amount=Decimal("100.00"),
         start_date=date(2026, 9, 12),
         term_days=14,
-        annual_rate=Decimal("40.00"),
+        annual_rate=Decimal("25.00"),
         periodic_rate=Decimal("0.006563965"),
         installments_count=2,
         payment_frequency_days=7,
-        grace_type=GraceType.none,
-        grace_days=0,
+        grace_periods=0,
         total_interest=Decimal("1.00"),
         total_payment=Decimal("101.00"),
         outstanding_balance=Decimal("101.00"),
@@ -236,7 +233,7 @@ def test_el_pago_debe_cuadrar_con_su_imputacion(
         json={
             "client_id": client_id,
             "amount": "100.00",
-            "annual_rate": "40.00",
+            "annual_rate": "25.00",
             "start_date": TODAY.isoformat(),
             "term_days": 14,
             "installments_count": 2,
